@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.4
+
+- Übersicht: überflüssiger Untertitel entfernt
+- Sicherung: Exclude-Liste im gleichen Treeview-Stil wie Quellen und Ziele
+
 ## 3.0.3
 
 - Sicherung: Ziel-Buttons liegen über der Liste und werden nicht mehr vom Live-Log überdeckt (PanedWindow)

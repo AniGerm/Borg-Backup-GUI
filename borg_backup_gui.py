@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.3"
+__version__ = "3.0.4"
 
 import datetime
 import fcntl
@@ -1554,11 +1554,6 @@ class BorgBackupGUI:
             widget.bind("<Button-5>", _on_mousewheel)
 
         ttk.Label(tab, text="Übersicht", style="Title.TLabel").grid(row=0, column=0, sticky="w", padx=16, pady=(16, 4))
-        ttk.Label(
-            tab,
-            text="Status, Fortschritt und Schnellaktionen — klar und ruhig.",
-            style="PageMuted.TLabel",
-        ).grid(row=0, column=0, sticky="e", padx=16, pady=(16, 4))
 
         status_frame = ttk.LabelFrame(tab, text="Aktueller Status", style="Card.TLabelframe")
         status_frame.grid(row=1, column=0, sticky="ew", padx=16, pady=(8, 6))
@@ -2591,26 +2586,13 @@ class BorgBackupGUI:
         exc_frame = ttk.LabelFrame(right, text="Excludes für ausgewähltes Laufwerk")
         exc_frame.grid(row=1, column=0, sticky="nsew", pady=5)
         exc_frame.columnconfigure(0, weight=1)
-        exc_frame.rowconfigure(1, weight=1)
+        exc_frame.rowconfigure(2, weight=1)
         self.source_exclude_title = tk.StringVar(value="Kein Laufwerk ausgewählt")
         ttk.Label(exc_frame, textvariable=self.source_exclude_title, style="Muted.TLabel").grid(
             row=0, column=0, sticky="w", padx=6, pady=(6, 2)
         )
-        self.source_exclude_list = tk.Listbox(
-            exc_frame,
-            height=6,
-            bg=self.ui["field"],
-            fg=self.ui["text"],
-            selectbackground=self.ui["accent"],
-            selectforeground="#FFFFFF",
-            relief="flat",
-            borderwidth=0,
-            font=self.ui.get("font_mono", ("Courier", 9)),
-            highlightthickness=0,
-        )
-        self.source_exclude_list.grid(row=1, column=0, sticky="nsew", padx=6, pady=4)
         exc_btns = ttk.Frame(exc_frame)
-        exc_btns.grid(row=2, column=0, sticky="ew", padx=6, pady=(0, 6))
+        exc_btns.grid(row=1, column=0, sticky="ew", padx=6, pady=(0, 2))
         ttk.Button(exc_btns, text="Pfad hinzufügen", command=self._add_exclude_to_selected_source).pack(
             side="left", padx=(0, 4)
         )
@@ -2618,6 +2600,16 @@ class BorgBackupGUI:
         ttk.Button(exc_btns, text="Vorschläge laden", command=self._apply_exclude_suggestions_selected).pack(
             side="left", padx=4
         )
+        self.source_exclude_list = ttk.Treeview(
+            exc_frame,
+            columns=("path",),
+            show="headings",
+            height=6,
+            selectmode="extended",
+        )
+        self.source_exclude_list.heading("path", text="Pfad")
+        self.source_exclude_list.column("path", width=280)
+        self.source_exclude_list.grid(row=2, column=0, sticky="nsew", padx=6, pady=(0, 6))
 
         dest_frame = ttk.LabelFrame(right, text="Backup-Ziele")
         dest_frame.grid(row=2, column=0, sticky="nsew", pady=5)
@@ -6115,8 +6107,12 @@ class BorgBackupGUI:
         src = self._selected_source_dict()
         if not src:
             return
-        items = [self.source_exclude_list.get(i) for i in range(self.source_exclude_list.size())]
-        src["excludes"] = [x for x in items if str(x).strip()]
+        items = []
+        for iid in self.source_exclude_list.get_children():
+            vals = self.source_exclude_list.item(iid, "values")
+            if vals:
+                items.append(str(vals[0]).strip())
+        src["excludes"] = [x for x in items if x]
         sync_sources_to_flat(self.config_data)
         # Update exclude count in tree
         path = str(src.get("path"))
@@ -6129,9 +6125,12 @@ class BorgBackupGUI:
     def _load_exclude_listbox(self, src: dict | None) -> None:
         if not hasattr(self, "source_exclude_list"):
             return
-        self.source_exclude_list.delete(0, tk.END)
+        for iid in self.source_exclude_list.get_children():
+            self.source_exclude_list.delete(iid)
         for exc in (src or {}).get("excludes") or []:
-            self.source_exclude_list.insert(tk.END, exc)
+            text = str(exc).strip()
+            if text:
+                self.source_exclude_list.insert("", tk.END, values=(text,))
 
     def _on_source_selected(self, event=None) -> None:
         if not hasattr(self, "sources_tree"):
@@ -6190,11 +6189,11 @@ class BorgBackupGUI:
     def _remove_selected_exclude(self) -> None:
         if not hasattr(self, "source_exclude_list"):
             return
-        sel = list(self.source_exclude_list.curselection())
+        sel = list(self.source_exclude_list.selection())
         if not sel:
             return
-        for idx in reversed(sel):
-            self.source_exclude_list.delete(idx)
+        for iid in sel:
+            self.source_exclude_list.delete(iid)
         self._commit_exclude_list_to_source()
 
     def _refresh_sources_tree_counts_only(self) -> None:

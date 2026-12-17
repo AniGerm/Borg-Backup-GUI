@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.2
+
+- Lokal: Repo-Ordner und Backup-Ziel werden automatisch synchron gehalten (kein manueller Pfad-Mismatch mehr)
+- Init auf belegtem Mount-Root weicht automatisch auf einen Unterordner aus
+- Profil umbenennen aktualisiert jetzt auch Account- und Ziel-Namen („Bearbeiten“)
+
 ## 3.0.1
 
 - Packaging-Release: gleiche stabile 3.0-Funktionalität als GitHub-`.deb`, damit lokale 3.0.0-Installationen das Update sehen

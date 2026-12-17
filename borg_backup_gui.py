@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.1"
+__version__ = "3.0.2"
 
 import datetime
 import fcntl
@@ -904,17 +904,24 @@ class BorgBackupGUI:
         def changed(key: str) -> bool:
             return self.config_data.get(key, "") != snapshot.get(key, "")
 
+        dest_path_changed = False
         if account.get("type") == "local":
-            if changed("local_path") or changed("storage"):
-                path = str(self.config_data.get("local_path") or self.config_data.get("storage") or "").strip()
+            # Immer den Ordner-Wert als Quelle der Wahrheit nehmen — sonst bleibt
+            # „Backup-Ziele“ auf dem alten Pfad, obwohl links schon der neue steht.
+            path = str(self.config_data.get("local_path") or self.config_data.get("storage") or "").strip()
+            if path and (str(dest.get("storage") or "") != path or str(dest.get("local_path") or "") != path):
                 dest["storage"] = path
                 dest["local_path"] = path
+                dest_path_changed = True
         elif changed("storage"):
             dest["storage"] = str(self.config_data.get("storage") or "").strip()
+            dest_path_changed = True
         for flat_key, account_key in self.FLAT_ACCOUNT_FIELDS.items():
             if changed(flat_key):
                 account[account_key] = self.config_data.get(flat_key, "")
         self._take_flat_snapshot()
+        if dest_path_changed and hasattr(self, "_refresh_destinations_tree"):
+            self._refresh_destinations_tree()
 
     def _save_status(self):
         """Status is owned by the service (/var/lib/borg-backup-gui); nothing to persist here."""
@@ -2099,7 +2106,7 @@ class BorgBackupGUI:
 
         dialog = tk.Toplevel(self.master)
         dialog.title(f"Profil bearbeiten: {name}")
-        dialog.geometry("500x450")
+        dialog.geometry("520x480")
         dialog.transient(self.master)
         dialog.grab_set()
         dialog.configure(bg=self.ui["bg"])
@@ -2111,6 +2118,13 @@ class BorgBackupGUI:
         ttk.Label(frame, text="Profil-Name:").grid(row=row, column=0, sticky="e", padx=5, pady=5)
         name_var = tk.StringVar(value=profile["name"])
         ttk.Entry(frame, textvariable=name_var, width=40).grid(row=row, column=1, padx=5, pady=5)
+        row += 1
+        ttk.Label(
+            frame,
+            text="Name ändern und Speichern — erscheint in Übersicht, Zeitplan und Backup-Zielen.",
+            style="Muted.TLabel",
+            wraplength=420,
+        ).grid(row=row, column=0, columnspan=2, sticky="w", padx=5, pady=(0, 8))
 
         row += 1
         ttk.Label(frame, text="Backend-Typ:").grid(row=row, column=0, sticky="e", padx=5, pady=5)
@@ -2157,20 +2171,33 @@ class BorgBackupGUI:
             if job is not None:
                 job["name"] = new_name
             if account is not None:
+                # Account-Anzeigename mitziehen, sonst bleibt „Neues Profil“ in den Zielen.
+                if str(account.get("name") or "") in ("", name):
+                    account["name"] = new_name
                 account["type"] = type_var.get()
                 account["ssh_key"] = ssh_key_var.get().strip()
                 account["passphrase"] = passphrase_var.get()
             if dest is not None:
+                old_dest_name = str(dest.get("name") or "")
+                if old_dest_name in ("", name, f"{name} Repo", f"{name} Ziel"):
+                    dest["name"] = f"{new_name} Repo"
                 dest["storage"] = storage_var.get().strip()
                 if type_var.get() == "local":
                     dest["local_path"] = dest["storage"]
+            self.config_data["profile_name"] = new_name
+            self.config_data["profile_type"] = type_var.get()
+            # Daemon-/GUI-Status unter dem alten Job-Namen umhängen.
+            jobs_status = self.status_data.get("jobs")
+            if isinstance(jobs_status, dict) and name in jobs_status and new_name != name:
+                jobs_status[new_name] = jobs_status.pop(name)
             sync_profiles_mirror(self.config_data)
             self._apply_profile(new_name)
             self._save_config()
             self._refresh_schedule_volume_combo()
             self._refresh_archive_profile_combo()
+            self._refresh_destinations_tree()
             dialog.destroy()
-            self._show_notice(f'Profil "{new_name}" aktualisiert.', level="success")
+            self._show_notice(f"Profil „{new_name}“ umbenannt/aktualisiert.", level="success")
 
         ttk.Button(btn_frame, text="Speichern", command=_save).pack(side="left", padx=5)
         self.master.wait_window(dialog)
@@ -2464,14 +2491,20 @@ class BorgBackupGUI:
         self.local_fields_frame = ttk.Frame(server_frame)
         self.local_fields_frame.grid(row=2, column=0, columnspan=3, sticky="ew")
         self.local_fields_frame.columnconfigure(1, weight=1)
-        ttk.Label(self.local_fields_frame, text="Ordner:").grid(row=0, column=0, sticky="e", padx=5, pady=2)
+        ttk.Label(self.local_fields_frame, text="Repo-Ordner:").grid(row=0, column=0, sticky="e", padx=5, pady=2)
         self.local_path_var = tk.StringVar(value=self.config_data.get("local_path", ""))
-        ttk.Entry(self.local_fields_frame, textvariable=self.local_path_var, width=35).grid(
-            row=0, column=1, sticky="ew", padx=5, pady=2
-        )
+        local_entry = ttk.Entry(self.local_fields_frame, textvariable=self.local_path_var, width=35)
+        local_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=2)
+        local_entry.bind("<FocusOut>", lambda _e: self._commit_local_repo_path())
+        local_entry.bind("<Return>", lambda _e: self._commit_local_repo_path())
         ttk.Button(self.local_fields_frame, text="Wählen", command=self._select_local_path).grid(
             row=0, column=2, padx=5, pady=2
         )
+        ttk.Label(
+            self.local_fields_frame,
+            text="Muss mit „Backup-Ziele → Repository“ übereinstimmen (Unterordner auf dem Mount).",
+            font=("Arial", 8),
+        ).grid(row=1, column=1, columnspan=2, sticky="w", padx=5)
 
         # === Gemeinsame Felder ===
         common_frame = ttk.Frame(server_frame)
@@ -3678,11 +3711,89 @@ class BorgBackupGUI:
         if filename:
             self.ssh_key_var.set(filename)
 
+    def _commit_local_repo_path(self, path: str | None = None) -> str:
+        """Write the local repo folder into config + primary destination and refresh the table."""
+        if not hasattr(self, "local_path_var"):
+            return ""
+        chosen = (path if path is not None else self.local_path_var.get()).strip()
+        if not chosen:
+            return ""
+        self.local_path_var.set(chosen)
+        self.config_data["local_path"] = chosen
+        self.config_data["storage"] = chosen
+        dest, account = self._primary_dest_and_account()
+        if dest is not None and account is not None and str(account.get("type") or "") == "local":
+            if str(dest.get("storage") or "") != chosen or str(dest.get("local_path") or "") != chosen:
+                dest["storage"] = chosen
+                dest["local_path"] = chosen
+        self._take_flat_snapshot()
+        self._refresh_destinations_tree()
+        return chosen
+
     def _select_local_path(self):
         path = filedialog.askdirectory(title="Repository-Pfad wählen")
         if path:
-            self.local_path_var.set(path)
-            self.config_data["local_path"] = path
+            self._commit_local_repo_path(path)
+            self._save_config()
+
+    def _local_path_looks_like_borg_repo(self, path: str) -> bool:
+        try:
+            return (Path(path) / "config").is_file()
+        except OSError:
+            return False
+
+    def _local_path_is_nonempty_dir(self, path: str) -> bool:
+        try:
+            root = Path(path)
+            return root.is_dir() and any(root.iterdir())
+        except OSError:
+            return False
+
+    def _ensure_usable_local_repo_path(self, dest: dict) -> str:
+        """If the destination is a non-empty mount root (not a Borg repo), move to a subfolder."""
+        repo = str(dest.get("storage") or dest.get("local_path") or "").strip()
+        if not repo:
+            return repo
+        if self._local_path_looks_like_borg_repo(repo):
+            return repo
+        if not self._local_path_is_nonempty_dir(repo):
+            return repo
+
+        preferred = ""
+        if hasattr(self, "local_path_var"):
+            preferred = self.local_path_var.get().strip()
+        repo_n = repo.rstrip("/")
+        if preferred.startswith(repo_n + "/") and preferred != repo and not self._local_path_is_nonempty_dir(preferred):
+            candidate = preferred
+        elif (
+            preferred.startswith(repo_n + "/")
+            and preferred != repo
+            and self._local_path_looks_like_borg_repo(preferred)
+        ):
+            candidate = preferred
+        else:
+            candidate = str(Path(repo) / "borg")
+
+        try:
+            Path(candidate).mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._show_notice(f"Unterordner konnte nicht angelegt werden: {exc}", level="warning", timeout_ms=10000)
+            return repo
+
+        dest["storage"] = candidate
+        dest["local_path"] = candidate
+        self.config_data["local_path"] = candidate
+        self.config_data["storage"] = candidate
+        if hasattr(self, "local_path_var"):
+            self.local_path_var.set(candidate)
+        self._take_flat_snapshot()
+        self._refresh_destinations_tree()
+        self._show_notice(
+            f"Pfad „{repo}“ ist kein leeres Repo — verwende „{candidate}“.",
+            level="info",
+            timeout_ms=12000,
+        )
+        return candidate
 
     def _select_restore_target(self):
         path = filedialog.askdirectory(title="Zielverzeichnis fuer Restore")
@@ -5111,6 +5222,8 @@ class BorgBackupGUI:
             return
 
         self.archive_loading_token += 1
+        if hasattr(self, "local_path_var") and self.config_data.get("profile_type") == "local":
+            self._commit_local_repo_path()
         self._save_config(push=False)
         self.notebook.select(self.tab_backup)
         self._reset_backup_progress()
@@ -5767,16 +5880,35 @@ class BorgBackupGUI:
         if not self.daemon_online:
             self._show_notice("Backup-Dienst nicht verbunden.", level="warning")
             return
+        # Ordner-Feld → Destination syncen, sonst init auf veraltetem Pfad.
+        if hasattr(self, "local_path_var") and self.config_data.get("profile_type") == "local":
+            self._commit_local_repo_path()
+        self._save_config()
+        self._refresh_destinations_tree()
         sel = self.dest_tree.selection()
         if not sel:
-            messagebox.showinfo("Repository", "Bitte zuerst ein Backup-Ziel auswählen.")
-            return
-        dest_id = str(sel[0])
+            # Nach Refresh oft nichts markiert — primäres Ziel nehmen.
+            dest, _account = self._primary_dest_and_account()
+            if dest is None:
+                messagebox.showinfo("Repository", "Bitte zuerst ein Backup-Ziel auswählen.")
+                return
+            dest_id = str(dest.get("id") or "")
+            if dest_id and hasattr(self, "dest_tree") and dest_id in self.dest_tree.get_children():
+                self.dest_tree.selection_set(dest_id)
+        else:
+            dest_id = str(sel[0])
         dest = get_destination(self.config_data, dest_id)
         if not dest:
             messagebox.showerror("Repository", "Ausgewähltes Ziel wurde nicht gefunden.")
             return
-        repo = str(dest.get("storage") or dest.get("local_path") or "").strip()
+
+        _, account = self._primary_dest_and_account()
+        if account is not None and str(account.get("type") or "") == "local":
+            repo = self._ensure_usable_local_repo_path(dest)
+            self._save_config()
+        else:
+            repo = str(dest.get("storage") or dest.get("local_path") or "").strip()
+
         label = str(dest.get("name") or repo or dest_id)
         if not messagebox.askyesno(
             "Repository initialisieren",

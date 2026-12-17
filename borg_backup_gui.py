@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.5"
+__version__ = "3.0.6"
 
 import datetime
 import fcntl
@@ -3009,7 +3009,7 @@ class BorgBackupGUI:
         ttk.Combobox(
             mail_frame,
             textvariable=self.mail_smtp_security_var,
-            values=["starttls", "ssl", "none"],
+            values=["ssl", "starttls", "none"],
             width=10,
             state="readonly",
         ).grid(row=2, column=3, sticky="w", padx=5, pady=3)
@@ -3019,8 +3019,11 @@ class BorgBackupGUI:
         ttk.Entry(mail_frame, textvariable=self.mail_smtp_password_var, width=28, show="*").grid(
             row=3, column=1, sticky="ew", padx=5, pady=3
         )
+        ttk.Label(mail_frame, text="Port 465 → ssl,  Port 587 → starttls", style="Muted.TLabel").grid(
+            row=3, column=2, columnspan=2, sticky="w", padx=5, pady=3
+        )
 
-        ttk.Label(mail_frame, text="Von:").grid(row=4, column=0, sticky="e", padx=5, pady=3)
+        ttk.Label(mail_frame, text="Von (E-Mail):").grid(row=4, column=0, sticky="e", padx=5, pady=3)
         self.mail_from_var = tk.StringVar(value=str(self.config_data.get("mail_from", "")))
         ttk.Entry(mail_frame, textvariable=self.mail_from_var, width=28).grid(
             row=4, column=1, sticky="ew", padx=5, pady=3
@@ -3055,14 +3058,28 @@ class BorgBackupGUI:
 
         mail_btns = ttk.Frame(mail_frame)
         mail_btns.grid(row=8, column=0, columnspan=4, sticky="ew", padx=8, pady=(4, 8))
-        ttk.Button(mail_btns, text="Testmail senden", command=self._send_test_protocol_mail).pack(
-            side="left", padx=(0, 4)
+        mail_btns.columnconfigure(2, weight=1)
+        ttk.Button(mail_btns, text="Testmail senden", command=self._send_test_protocol_mail).grid(
+            row=0, column=0, padx=(0, 4), sticky="w"
         )
-        ttk.Button(mail_btns, text="Ausgewähltes Protokoll senden", command=self._send_selected_protocol_mail).pack(
-            side="left", padx=4
+        ttk.Label(mail_btns, text="Protokoll:").grid(row=0, column=1, padx=(8, 4), sticky="e")
+        self.mail_protocol_choice_var = tk.StringVar(value="")
+        self._protocol_mail_choices: dict[str, str] = {}
+        self.mail_protocol_combo = ttk.Combobox(
+            mail_btns,
+            textvariable=self.mail_protocol_choice_var,
+            state="readonly",
+            width=42,
         )
-        self.mail_status_var = tk.StringVar(value="")
-        ttk.Label(mail_btns, textvariable=self.mail_status_var, style="Muted.TLabel").pack(side="left", padx=10)
+        self.mail_protocol_combo.grid(row=0, column=2, sticky="ew", padx=4)
+        self.mail_protocol_combo.bind("<<ComboboxSelected>>", self._on_mail_protocol_combo_selected)
+        ttk.Button(mail_btns, text="Protokoll senden", command=self._send_selected_protocol_mail).grid(
+            row=0, column=3, padx=4, sticky="w"
+        )
+        self.mail_status_var = tk.StringVar(value="Kein Protokoll gewählt.")
+        ttk.Label(mail_btns, textvariable=self.mail_status_var, style="Muted.TLabel", wraplength=720).grid(
+            row=1, column=0, columnspan=4, sticky="w", pady=(6, 0)
+        )
 
         row += 1
         btn_frame = ttk.Frame(tab)
@@ -3117,7 +3134,9 @@ class BorgBackupGUI:
         list_frame = ttk.LabelFrame(tab, text="Erstellte Protokolle")
         list_frame.grid(row=row, column=0, columnspan=2, sticky="nsew", padx=12, pady=5)
         list_frame.columnconfigure(0, weight=1)
-        self.protocol_tree = ttk.Treeview(list_frame, columns=("date", "name", "size"), show="headings", height=6)
+        self.protocol_tree = ttk.Treeview(
+            list_frame, columns=("date", "name", "size"), show="headings", height=6, selectmode="browse"
+        )
         self.protocol_tree.heading("date", text="Datum")
         self.protocol_tree.heading("name", text="Datei")
         self.protocol_tree.heading("size", text="Größe")
@@ -3125,6 +3144,8 @@ class BorgBackupGUI:
         self.protocol_tree.column("name", width=320)
         self.protocol_tree.column("size", width=80, stretch=False)
         self.protocol_tree.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+        self.protocol_tree.bind("<<TreeviewSelect>>", self._on_protocol_tree_selected)
+        self.protocol_tree.bind("<Double-1>", self._on_protocol_tree_double_click)
         pdf_btns = ttk.Frame(list_frame)
         pdf_btns.grid(row=1, column=0, sticky="ew", padx=5, pady=(0, 6))
         ttk.Button(pdf_btns, text="Öffnen", command=self._open_selected_protocol_pdf).pack(side="left", padx=(0, 4))
@@ -3134,6 +3155,7 @@ class BorgBackupGUI:
         )
         ttk.Button(pdf_btns, text="Löschen", command=self._delete_selected_protocol_pdf).pack(side="left", padx=4)
         ttk.Button(pdf_btns, text="Aktualisieren", command=self._refresh_protocol_pdf_list).pack(side="left", padx=4)
+        ttk.Label(pdf_btns, text="Doppelklick öffnet das PDF", style="Muted.TLabel").pack(side="left", padx=10)
 
         row += 1
         preview_frame = ttk.LabelFrame(tab, text="Vorschau / Letzte Meldungen")
@@ -3499,6 +3521,99 @@ class BorgBackupGUI:
         if hasattr(self, "mail_status_var"):
             self.mail_status_var.set(text)
 
+    def _protocol_label_for_path(self, path: str | Path, mtime: datetime.datetime | None = None) -> str:
+        pdf = Path(path)
+        when = mtime
+        if when is None:
+            try:
+                when = datetime.datetime.fromtimestamp(pdf.stat().st_mtime)
+            except OSError:
+                when = None
+        stamp = when.strftime("%Y-%m-%d %H:%M") if when else "—"
+        return f"{stamp} — {pdf.name}"
+
+    def _selected_protocol_pdf_path(self) -> str | None:
+        if hasattr(self, "mail_protocol_choice_var"):
+            label = self.mail_protocol_choice_var.get().strip()
+            path = (getattr(self, "_protocol_mail_choices", {}) or {}).get(label)
+            if path and Path(path).is_file():
+                return path
+        if hasattr(self, "protocol_tree"):
+            sel = self.protocol_tree.selection()
+            if sel and Path(sel[0]).is_file():
+                return sel[0]
+        return None
+
+    def _sync_mail_protocol_combo(self, preferred_path: str | None = None) -> None:
+        if not hasattr(self, "mail_protocol_combo"):
+            return
+        choices: dict[str, str] = {}
+        labels: list[str] = []
+        for pdf in list_protocol_pdfs(CONFIG_DIR):
+            label = self._protocol_label_for_path(pdf["path"], pdf["mtime"])
+            choices[label] = str(pdf["path"])
+            labels.append(label)
+        self._protocol_mail_choices = choices
+        self.mail_protocol_combo["values"] = labels
+        target = preferred_path or self._selected_protocol_pdf_path()
+        chosen = ""
+        if target:
+            for label, path in choices.items():
+                if path == str(target):
+                    chosen = label
+                    break
+        self.mail_protocol_choice_var.set(chosen)
+        if not labels:
+            self._set_mail_status("Keine Protokoll-PDFs vorhanden — zuerst PDF erstellen.")
+        elif not chosen:
+            self._set_mail_status("Kein Protokoll gewählt — bitte in der Liste oder oben auswählen.")
+        else:
+            self._set_mail_status(f"Gewählt: {Path(choices[chosen]).name}")
+
+    def _on_protocol_tree_selected(self, _event=None) -> None:
+        if not hasattr(self, "protocol_tree"):
+            return
+        sel = self.protocol_tree.selection()
+        if not sel:
+            self._sync_mail_protocol_combo(preferred_path=None)
+            return
+        self._sync_mail_protocol_combo(preferred_path=sel[0])
+
+    def _on_mail_protocol_combo_selected(self, _event=None) -> None:
+        path = self._selected_protocol_pdf_path()
+        if not path or not hasattr(self, "protocol_tree"):
+            self._set_mail_status("Kein Protokoll gewählt — bitte in der Liste oder oben auswählen.")
+            return
+        if self.protocol_tree.exists(path):
+            self.protocol_tree.selection_set(path)
+            self.protocol_tree.see(path)
+            self.protocol_tree.focus(path)
+        self._set_mail_status(f"Gewählt: {Path(path).name}")
+
+    def _on_protocol_tree_double_click(self, _event=None) -> None:
+        self._open_selected_protocol_pdf()
+
+    def _mail_smtp_preflight(self, *, require_attachment: bool) -> tuple[bool, str, str | None]:
+        """Validate SMTP fields (and optional PDF). Returns (ok, status_or_error, pdf_path)."""
+        self._collect_config_from_ui()
+        host = str(self.config_data.get("mail_smtp_host") or "").strip()
+        mail_from = str(self.config_data.get("mail_from") or "").strip()
+        mail_to = str(self.config_data.get("mail_to") or "").strip()
+        if not host:
+            return False, "Versand nicht möglich: SMTP-Host fehlt.", None
+        if not borg_mail.looks_like_email(mail_from):
+            return False, "Versand nicht möglich: „Von“ muss eine E-Mail-Adresse sein.", None
+        if not borg_mail.parse_recipients(mail_to):
+            return False, "Versand nicht möglich: Empfänger „An“ fehlt.", None
+        pdf_path: str | None = None
+        if require_attachment:
+            pdf_path = self._selected_protocol_pdf_path()
+            if not pdf_path:
+                return False, "Versand nicht möglich: kein Protokoll ausgewählt.", None
+            if not Path(pdf_path).is_file():
+                return False, f"Versand nicht möglich: Datei fehlt ({Path(pdf_path).name}).", None
+        return True, "", pdf_path
+
     def _send_protocol_mail_async(
         self,
         *,
@@ -3554,6 +3669,7 @@ class BorgBackupGUI:
         """Send protocol PDF when mail is enabled and exit-code rules match."""
         self._collect_config_from_ui()
         if not bool(self.config_data.get("mail_enabled", False)):
+            self._set_mail_status("PDF erstellt — E-Mail-Versand ist deaktiviert.")
             return
         if exit_code is None:
             exit_code = self.status_data.get("last_exit_code")
@@ -3563,8 +3679,22 @@ class BorgBackupGUI:
             on_warning=bool(self.config_data.get("mail_on_warning", True)),
             on_failure=bool(self.config_data.get("mail_on_failure", True)),
         ):
-            self._append_protocol_preview("[E-Mail] Regeln greifen nicht — kein Versand.\n")
+            msg = "PDF erstellt — E-Mail-Regeln greifen für diesen Status nicht."
+            self._set_mail_status(msg)
+            self._append_protocol_preview(f"[E-Mail] {msg}\n")
             return
+        ok, err, _ = self._mail_smtp_preflight(require_attachment=False)
+        if not ok:
+            self._set_mail_status(err)
+            self._append_protocol_preview(f"[E-Mail] {err}\n")
+            if not auto_generated:
+                messagebox.showwarning("E-Mail", err)
+            return
+        if not Path(pdf_path).is_file():
+            msg = f"Versand nicht möglich: PDF fehlt ({Path(pdf_path).name})."
+            self._set_mail_status(msg)
+            return
+        self._sync_mail_protocol_combo(preferred_path=pdf_path)
         fields = self._mail_context_fields(exit_code)
         template = str(self.config_data.get("mail_subject_template") or borg_mail.DEFAULT_SUBJECT)
         subject = borg_mail.render_subject(template, **fields)
@@ -3580,12 +3710,16 @@ class BorgBackupGUI:
             subject=subject,
             body=body,
             attachments=[pdf_path],
-            success_message=f"Protokoll gesendet an {self.config_data.get('mail_to', '')}.",
+            success_message=(f"Protokoll „{Path(pdf_path).name}“ an {self.config_data.get('mail_to', '')} übergeben."),
             show_errors=not auto_generated,
         )
 
     def _send_test_protocol_mail(self) -> None:
-        self._collect_config_from_ui()
+        ok, err, _ = self._mail_smtp_preflight(require_attachment=False)
+        if not ok:
+            self._set_mail_status(err)
+            messagebox.showwarning("E-Mail", err)
+            return
         fields = self._mail_context_fields(self.status_data.get("last_exit_code"))
         subject = borg_mail.render_subject(
             "Test: {server} — Borg Backup GUI",
@@ -3601,21 +3735,15 @@ class BorgBackupGUI:
             subject=subject,
             body=body,
             attachments=None,
-            success_message="Testmail gesendet.",
+            success_message=f"Testmail (ohne Anhang) an {self.config_data.get('mail_to', '')} übergeben.",
             show_errors=True,
         )
 
     def _send_selected_protocol_mail(self) -> None:
-        self._collect_config_from_ui()
-        if not hasattr(self, "protocol_tree"):
-            return
-        sel = self.protocol_tree.selection()
-        if not sel:
-            messagebox.showinfo("E-Mail", "Bitte zuerst ein Protokoll in der Liste auswählen.")
-            return
-        pdf_path = sel[0]
-        if not Path(pdf_path).is_file():
-            messagebox.showerror("E-Mail", f"Datei nicht gefunden:\n{pdf_path}")
+        ok, err, pdf_path = self._mail_smtp_preflight(require_attachment=True)
+        if not ok or not pdf_path:
+            self._set_mail_status(err or "Versand nicht möglich.")
+            messagebox.showwarning("E-Mail", err or "Versand nicht möglich.")
             return
         fields = self._mail_context_fields(self.status_data.get("last_exit_code"))
         template = str(self.config_data.get("mail_subject_template") or borg_mail.DEFAULT_SUBJECT)
@@ -3631,7 +3759,7 @@ class BorgBackupGUI:
             subject=subject,
             body=body,
             attachments=[pdf_path],
-            success_message=f"Protokoll gesendet an {self.config_data.get('mail_to', '')}.",
+            success_message=(f"Protokoll „{Path(pdf_path).name}“ an {self.config_data.get('mail_to', '')} übergeben."),
             show_errors=True,
         )
 
@@ -6695,6 +6823,7 @@ class BorgBackupGUI:
     def _refresh_protocol_pdf_list(self) -> None:
         if not hasattr(self, "protocol_tree"):
             return
+        previous = self._selected_protocol_pdf_path()
         for item in self.protocol_tree.get_children():
             self.protocol_tree.delete(item)
         for pdf in list_protocol_pdfs(CONFIG_DIR):
@@ -6708,15 +6837,23 @@ class BorgBackupGUI:
                     format_size(int(pdf["size"])),
                 ),
             )
+        self._sync_mail_protocol_combo(preferred_path=previous)
+        if previous and self.protocol_tree.exists(previous):
+            self.protocol_tree.selection_set(previous)
+            self.protocol_tree.see(previous)
+            self.protocol_tree.focus(previous)
 
     def _open_selected_protocol_pdf(self) -> None:
-        if not hasattr(self, "protocol_tree"):
-            return
-        sel = self.protocol_tree.selection()
-        if not sel:
+        path = self._selected_protocol_pdf_path()
+        if not path and hasattr(self, "protocol_tree"):
+            sel = self.protocol_tree.selection()
+            path = sel[0] if sel else None
+        if not path:
             messagebox.showinfo("Protokoll", "Bitte zuerst ein Protokoll in der Liste auswählen.")
             return
-        path = sel[0]
+        if not Path(path).is_file():
+            messagebox.showerror("Protokoll", f"Datei nicht gefunden:\n{path}")
+            return
         try:
             subprocess.Popen(["xdg-open", path], start_new_session=True)
         except OSError:

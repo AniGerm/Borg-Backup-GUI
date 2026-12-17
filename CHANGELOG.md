@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.6
+
+- Protokolle: Dropdown zur Protokoll-Auswahl beim Mail-Versand, klare Meldung wenn Versand nicht möglich ist
+- Protokoll-Liste: Doppelklick öffnet das PDF
+- SMTP: Port 465 mit STARTTLS wird automatisch als SSL behandelt; Absender muss eine E-Mail-Adresse sein
+- Mail-Header Date/Message-ID für bessere Zustellbarkeit
+
 ## 3.0.5
 
 - Protokolle: eingebauter SMTP-Versand der PDF-Protokolle (StartTLS/SSL), Auslöser bei Erfolg/Warnung/Fehler, Betreff-Platzhalter

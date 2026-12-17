@@ -101,3 +101,15 @@ def test_status_label_for_exit_code() -> None:
     assert bm.status_label_for_exit_code(0) == "OK"
     assert bm.status_label_for_exit_code(1) == "Warnung"
     assert bm.status_label_for_exit_code(99) == "Fehler"
+
+
+def test_normalize_security_for_common_ports() -> None:
+    assert bm.normalize_security(465, "starttls") == "ssl"
+    assert bm.normalize_security(587, "ssl") == "starttls"
+    assert bm.normalize_security(465, "ssl") == "ssl"
+
+
+def test_looks_like_email() -> None:
+    assert bm.looks_like_email("server@example.com")
+    assert bm.looks_like_email("Name <server@example.com>")
+    assert not bm.looks_like_email("Server_Südweg")

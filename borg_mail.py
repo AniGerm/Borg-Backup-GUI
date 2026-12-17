@@ -8,6 +8,7 @@ import smtplib
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -75,6 +76,10 @@ def build_message(
     msg["From"] = mail_from.strip()
     msg["To"] = ", ".join(recipients)
     msg["Subject"] = subject.strip() or "(ohne Betreff)"
+    msg["Date"] = formatdate(localtime=True)
+    _, addr = parseaddr(mail_from.strip())
+    domain = addr.rsplit("@", 1)[-1] if "@" in addr else "localhost"
+    msg["Message-ID"] = make_msgid(domain=domain)
     msg.set_content(body or "")
 
     for raw in attachments or []:
@@ -95,6 +100,27 @@ def build_message(
     return msg
 
 
+def looks_like_email(address: str) -> bool:
+    text = (address or "").strip()
+    if "<" in text and ">" in text:
+        start = text.rfind("<") + 1
+        end = text.rfind(">")
+        text = text[start:end].strip()
+    return "@" in text and "." in text.rsplit("@", 1)[-1] and " " not in text
+
+
+def normalize_security(port: int, security: str) -> str:
+    """Pick a working SMTP mode for common provider defaults (465=ssl, 587=starttls)."""
+    mode = (security or "starttls").strip().lower() or "starttls"
+    if mode not in {"starttls", "ssl", "none"}:
+        raise MailError(f"Unbekannte SMTP-Sicherheit: {security}")
+    if port == 465 and mode == "starttls":
+        return "ssl"
+    if port == 587 and mode == "ssl":
+        return "starttls"
+    return mode
+
+
 def send_mail(
     settings: SmtpSettings,
     *,
@@ -108,6 +134,11 @@ def send_mail(
     host = (settings.host or "").strip()
     if not host:
         raise MailError("SMTP-Host fehlt.")
+    if not looks_like_email(mail_from):
+        raise MailError(
+            "Absender „Von“ muss eine E-Mail-Adresse sein "
+            "(z. B. dieselbe wie der SMTP-Benutzer), kein Anzeigename allein."
+        )
 
     recipients = (
         parse_recipients(mail_to) if isinstance(mail_to, str) else [str(a).strip() for a in mail_to if str(a).strip()]
@@ -120,11 +151,8 @@ def send_mail(
         attachments=attachments,
     )
 
-    security = (settings.security or "starttls").strip().lower()
-    if security not in {"starttls", "ssl", "none"}:
-        raise MailError(f"Unbekannte SMTP-Sicherheit: {settings.security}")
-
-    port = int(settings.port or (465 if security == "ssl" else 587))
+    port = int(settings.port or 587)
+    security = normalize_security(port, settings.security or "starttls")
     try:
         if security == "ssl":
             context = ssl.create_default_context()

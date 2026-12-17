@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.7
+
+- Protokolle: mehrere Empfänger in „An“ mit `,` oder `;` (inkl. Prüfung ungültiger Adressen)
+
 ## 3.0.6
 
 - Protokolle: Dropdown zur Protokoll-Auswahl beim Mail-Versand, klare Meldung wenn Versand nicht möglich ist

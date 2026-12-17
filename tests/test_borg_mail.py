@@ -14,6 +14,12 @@ def test_parse_recipients_splits_and_dedupes() -> None:
         "a@example.com",
         "b@example.com",
     ]
+    assert bm.validate_recipients("a@example.com; b@example.com") == [
+        "a@example.com",
+        "b@example.com",
+    ]
+    with pytest.raises(bm.MailError, match="Ungültige"):
+        bm.validate_recipients("a@example.com, nicht-gueltig")
 
 
 def test_render_subject_placeholders() -> None:

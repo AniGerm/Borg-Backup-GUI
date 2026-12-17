@@ -31,7 +31,7 @@ class MailError(Exception):
 
 
 def parse_recipients(raw: str) -> list[str]:
-    """Split a free-form recipient string into unique non-empty addresses."""
+    """Split a free-form recipient string (``,`` / ``;`` / whitespace) into unique addresses."""
     seen: set[str] = set()
     out: list[str] = []
     for part in _EMAIL_SPLIT.split(str(raw or "").strip()):
@@ -109,6 +109,17 @@ def looks_like_email(address: str) -> bool:
     return "@" in text and "." in text.rsplit("@", 1)[-1] and " " not in text
 
 
+def validate_recipients(raw: str | Sequence[str]) -> list[str]:
+    """Parse recipients (``,`` / ``;`` / whitespace) and reject non-email entries."""
+    recipients = parse_recipients(raw) if isinstance(raw, str) else [str(a).strip() for a in raw if str(a).strip()]
+    if not recipients:
+        raise MailError("Empfänger-Adresse fehlt.")
+    bad = [addr for addr in recipients if not looks_like_email(addr)]
+    if bad:
+        raise MailError("Ungültige Empfänger-Adresse(n): " + ", ".join(bad))
+    return recipients
+
+
 def normalize_security(port: int, security: str) -> str:
     """Pick a working SMTP mode for common provider defaults (465=ssl, 587=starttls)."""
     mode = (security or "starttls").strip().lower() or "starttls"
@@ -140,9 +151,7 @@ def send_mail(
             "(z. B. dieselbe wie der SMTP-Benutzer), kein Anzeigename allein."
         )
 
-    recipients = (
-        parse_recipients(mail_to) if isinstance(mail_to, str) else [str(a).strip() for a in mail_to if str(a).strip()]
-    )
+    recipients = validate_recipients(mail_to)
     msg = build_message(
         mail_from=mail_from,
         mail_to=recipients,

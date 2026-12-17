@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.6"
+__version__ = "3.0.7"
 
 import datetime
 import fcntl
@@ -3043,7 +3043,7 @@ class BorgBackupGUI:
         )
         ttk.Label(
             mail_frame,
-            text="Platzhalter: {job} {status} {server} {date} {exit_code}",
+            text="Platzhalter: {job} {status} {server} {date} {exit_code}  ·  An: mehrere Adressen mit , oder ;",
             style="Muted.TLabel",
         ).grid(row=6, column=1, columnspan=3, sticky="w", padx=5, pady=(0, 2))
 
@@ -3603,7 +3603,11 @@ class BorgBackupGUI:
             return False, "Versand nicht möglich: SMTP-Host fehlt.", None
         if not borg_mail.looks_like_email(mail_from):
             return False, "Versand nicht möglich: „Von“ muss eine E-Mail-Adresse sein.", None
-        if not borg_mail.parse_recipients(mail_to):
+        try:
+            recipients = borg_mail.validate_recipients(mail_to)
+        except borg_mail.MailError as exc:
+            return False, f"Versand nicht möglich: {exc}", None
+        if not recipients:
             return False, "Versand nicht möglich: Empfänger „An“ fehlt.", None
         pdf_path: str | None = None
         if require_attachment:

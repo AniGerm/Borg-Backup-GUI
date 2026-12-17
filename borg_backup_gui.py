@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.2"
+__version__ = "3.0.3"
 
 import datetime
 import fcntl
@@ -2398,14 +2398,17 @@ class BorgBackupGUI:
     def _build_backup_tab(self):
         tab = self.tab_backup
         tab.columnconfigure(0, weight=1)
-        tab.rowconfigure(0, weight=2)
-        tab.rowconfigure(1, weight=3)
+        tab.rowconfigure(0, weight=1)
 
-        top_frame = ttk.Frame(tab)
-        top_frame.grid(row=0, column=0, sticky="nsew", padx=10, pady=(10, 5))
+        # Config und Live-Log trennen, sonst überdeckt das Log die Ziel-Buttons.
+        backup_panes = ttk.Panedwindow(tab, orient=tk.VERTICAL)
+        backup_panes.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
+
+        top_frame = ttk.Frame(backup_panes)
         top_frame.columnconfigure(0, weight=1)
         top_frame.columnconfigure(1, weight=1)
         top_frame.rowconfigure(1, weight=1)
+        backup_panes.add(top_frame, weight=3)
 
         # Profil-Auswahl
         profile_frame = ttk.Frame(top_frame)
@@ -2619,16 +2622,9 @@ class BorgBackupGUI:
         dest_frame = ttk.LabelFrame(right, text="Backup-Ziele")
         dest_frame.grid(row=2, column=0, sticky="nsew", pady=5)
         dest_frame.columnconfigure(0, weight=1)
-        self.dest_tree = ttk.Treeview(dest_frame, columns=("type", "account", "repo"), show="headings", height=3)
-        self.dest_tree.heading("type", text="Typ")
-        self.dest_tree.heading("account", text="Account")
-        self.dest_tree.heading("repo", text="Repository")
-        self.dest_tree.column("type", width=70, stretch=False)
-        self.dest_tree.column("account", width=120, stretch=False)
-        self.dest_tree.column("repo", width=220)
-        self.dest_tree.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+        dest_frame.rowconfigure(1, weight=1)
         dest_btns = ttk.Frame(dest_frame)
-        dest_btns.grid(row=1, column=0, sticky="ew", padx=5, pady=(0, 5))
+        dest_btns.grid(row=0, column=0, sticky="ew", padx=5, pady=(5, 2))
         ttk.Button(dest_btns, text="Ziel hinzufügen", command=self._show_add_destination_dialog).pack(
             side="left", padx=(0, 4)
         )
@@ -2636,13 +2632,21 @@ class BorgBackupGUI:
         ttk.Button(dest_btns, text="Repository initialisieren", command=self._init_selected_destination).pack(
             side="left", padx=4
         )
+        self.dest_tree = ttk.Treeview(dest_frame, columns=("type", "account", "repo"), show="headings", height=3)
+        self.dest_tree.heading("type", text="Typ")
+        self.dest_tree.heading("account", text="Account")
+        self.dest_tree.heading("repo", text="Repository")
+        self.dest_tree.column("type", width=70, stretch=False)
+        self.dest_tree.column("account", width=120, stretch=False)
+        self.dest_tree.column("repo", width=220)
+        self.dest_tree.grid(row=1, column=0, sticky="nsew", padx=5, pady=(0, 5))
         self.master.after(200, self._refresh_sources_tree)
         self.master.after(250, self._refresh_destinations_tree)
 
-        log_frame = ttk.LabelFrame(tab, text="Live-Log")
-        log_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        log_frame = ttk.LabelFrame(backup_panes, text="Live-Log")
         log_frame.columnconfigure(0, weight=1)
         log_frame.rowconfigure(0, weight=1)
+        backup_panes.add(log_frame, weight=2)
 
         self.log_widget = tk.Text(
             log_frame,

@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.4"
+__version__ = "3.0.5"
 
 import datetime
 import fcntl
@@ -31,6 +31,7 @@ for _vendor in (Path(__file__).resolve().parent / "vendor", Path("/usr/lib/borg-
         sys.path.append(str(_vendor))
 
 import borg_ipc
+import borg_mail
 from borg_engine import extract_warning_paths
 from borg_ipc import IpcClient, IpcError
 from borg_model import (
@@ -689,6 +690,18 @@ class BorgBackupGUI:
         data.setdefault("protocol_retention_enabled", True)
         data.setdefault("protocol_retention_value", 3)
         data.setdefault("protocol_retention_unit", "months")
+        data.setdefault("mail_enabled", False)
+        data.setdefault("mail_smtp_host", "")
+        data.setdefault("mail_smtp_port", 587)
+        data.setdefault("mail_smtp_user", "")
+        data.setdefault("mail_smtp_password", "")
+        data.setdefault("mail_smtp_security", "starttls")
+        data.setdefault("mail_from", "")
+        data.setdefault("mail_to", "")
+        data.setdefault("mail_on_success", True)
+        data.setdefault("mail_on_warning", True)
+        data.setdefault("mail_on_failure", True)
+        data.setdefault("mail_subject_template", borg_mail.DEFAULT_SUBJECT)
         data.setdefault("maintain_all_destinations", False)
         data.setdefault("auto_update_check", True)
         # Existing installs with a destination: don't force the first-run wizard again
@@ -835,6 +848,22 @@ class BorgBackupGUI:
             except ValueError:
                 self.config_data["protocol_retention_value"] = 3
             self.config_data["protocol_retention_unit"] = self.protocol_retention_unit_var.get().strip() or "months"
+        if hasattr(self, "mail_enabled_var"):
+            self.config_data["mail_enabled"] = bool(self.mail_enabled_var.get())
+            self.config_data["mail_smtp_host"] = self.mail_smtp_host_var.get().strip()
+            try:
+                self.config_data["mail_smtp_port"] = int(self.mail_smtp_port_var.get() or 587)
+            except ValueError:
+                self.config_data["mail_smtp_port"] = 587
+            self.config_data["mail_smtp_user"] = self.mail_smtp_user_var.get().strip()
+            self.config_data["mail_smtp_password"] = self.mail_smtp_password_var.get()
+            self.config_data["mail_smtp_security"] = self.mail_smtp_security_var.get().strip() or "starttls"
+            self.config_data["mail_from"] = self.mail_from_var.get().strip()
+            self.config_data["mail_to"] = self.mail_to_var.get().strip()
+            self.config_data["mail_on_success"] = bool(self.mail_on_success_var.get())
+            self.config_data["mail_on_warning"] = bool(self.mail_on_warning_var.get())
+            self.config_data["mail_on_failure"] = bool(self.mail_on_failure_var.get())
+            self.config_data["mail_subject_template"] = self.mail_subject_var.get().strip() or borg_mail.DEFAULT_SUBJECT
         if hasattr(self, "maintain_all_dest_var"):
             self.config_data["maintain_all_destinations"] = bool(self.maintain_all_dest_var.get())
         if hasattr(self, "auto_update_var"):
@@ -2947,6 +2976,95 @@ class BorgBackupGUI:
         )
 
         row += 1
+        mail_frame = ttk.LabelFrame(tab, text="E-Mail-Versand (SMTP)")
+        mail_frame.grid(row=row, column=0, columnspan=2, sticky="ew", padx=12, pady=5)
+        mail_frame.columnconfigure(1, weight=1)
+        mail_frame.columnconfigure(3, weight=1)
+
+        self.mail_enabled_var = tk.BooleanVar(value=bool(self.config_data.get("mail_enabled", False)))
+        ttk.Checkbutton(mail_frame, text="Protokoll per E-Mail versenden", variable=self.mail_enabled_var).grid(
+            row=0, column=0, columnspan=4, sticky="w", padx=8, pady=(8, 4)
+        )
+
+        ttk.Label(mail_frame, text="SMTP-Host:").grid(row=1, column=0, sticky="e", padx=5, pady=3)
+        self.mail_smtp_host_var = tk.StringVar(value=str(self.config_data.get("mail_smtp_host", "")))
+        ttk.Entry(mail_frame, textvariable=self.mail_smtp_host_var, width=28).grid(
+            row=1, column=1, sticky="ew", padx=5, pady=3
+        )
+        ttk.Label(mail_frame, text="Port:").grid(row=1, column=2, sticky="e", padx=5, pady=3)
+        self.mail_smtp_port_var = tk.StringVar(value=str(self.config_data.get("mail_smtp_port", 587)))
+        ttk.Entry(mail_frame, textvariable=self.mail_smtp_port_var, width=8).grid(
+            row=1, column=3, sticky="w", padx=5, pady=3
+        )
+
+        ttk.Label(mail_frame, text="Benutzer:").grid(row=2, column=0, sticky="e", padx=5, pady=3)
+        self.mail_smtp_user_var = tk.StringVar(value=str(self.config_data.get("mail_smtp_user", "")))
+        ttk.Entry(mail_frame, textvariable=self.mail_smtp_user_var, width=28).grid(
+            row=2, column=1, sticky="ew", padx=5, pady=3
+        )
+        ttk.Label(mail_frame, text="Sicherheit:").grid(row=2, column=2, sticky="e", padx=5, pady=3)
+        self.mail_smtp_security_var = tk.StringVar(
+            value=str(self.config_data.get("mail_smtp_security", "starttls") or "starttls")
+        )
+        ttk.Combobox(
+            mail_frame,
+            textvariable=self.mail_smtp_security_var,
+            values=["starttls", "ssl", "none"],
+            width=10,
+            state="readonly",
+        ).grid(row=2, column=3, sticky="w", padx=5, pady=3)
+
+        ttk.Label(mail_frame, text="Passwort:").grid(row=3, column=0, sticky="e", padx=5, pady=3)
+        self.mail_smtp_password_var = tk.StringVar(value=str(self.config_data.get("mail_smtp_password", "")))
+        ttk.Entry(mail_frame, textvariable=self.mail_smtp_password_var, width=28, show="*").grid(
+            row=3, column=1, sticky="ew", padx=5, pady=3
+        )
+
+        ttk.Label(mail_frame, text="Von:").grid(row=4, column=0, sticky="e", padx=5, pady=3)
+        self.mail_from_var = tk.StringVar(value=str(self.config_data.get("mail_from", "")))
+        ttk.Entry(mail_frame, textvariable=self.mail_from_var, width=28).grid(
+            row=4, column=1, sticky="ew", padx=5, pady=3
+        )
+        ttk.Label(mail_frame, text="An:").grid(row=4, column=2, sticky="e", padx=5, pady=3)
+        self.mail_to_var = tk.StringVar(value=str(self.config_data.get("mail_to", "")))
+        ttk.Entry(mail_frame, textvariable=self.mail_to_var, width=28).grid(
+            row=4, column=3, sticky="ew", padx=5, pady=3
+        )
+
+        ttk.Label(mail_frame, text="Betreff:").grid(row=5, column=0, sticky="e", padx=5, pady=3)
+        self.mail_subject_var = tk.StringVar(
+            value=str(self.config_data.get("mail_subject_template", borg_mail.DEFAULT_SUBJECT))
+        )
+        ttk.Entry(mail_frame, textvariable=self.mail_subject_var).grid(
+            row=5, column=1, columnspan=3, sticky="ew", padx=5, pady=3
+        )
+        ttk.Label(
+            mail_frame,
+            text="Platzhalter: {job} {status} {server} {date} {exit_code}",
+            style="Muted.TLabel",
+        ).grid(row=6, column=1, columnspan=3, sticky="w", padx=5, pady=(0, 2))
+
+        triggers = ttk.Frame(mail_frame)
+        triggers.grid(row=7, column=0, columnspan=4, sticky="w", padx=8, pady=4)
+        self.mail_on_success_var = tk.BooleanVar(value=bool(self.config_data.get("mail_on_success", True)))
+        self.mail_on_warning_var = tk.BooleanVar(value=bool(self.config_data.get("mail_on_warning", True)))
+        self.mail_on_failure_var = tk.BooleanVar(value=bool(self.config_data.get("mail_on_failure", True)))
+        ttk.Checkbutton(triggers, text="bei Erfolg", variable=self.mail_on_success_var).pack(side="left", padx=(0, 8))
+        ttk.Checkbutton(triggers, text="bei Warnung", variable=self.mail_on_warning_var).pack(side="left", padx=8)
+        ttk.Checkbutton(triggers, text="bei Fehler", variable=self.mail_on_failure_var).pack(side="left", padx=8)
+
+        mail_btns = ttk.Frame(mail_frame)
+        mail_btns.grid(row=8, column=0, columnspan=4, sticky="ew", padx=8, pady=(4, 8))
+        ttk.Button(mail_btns, text="Testmail senden", command=self._send_test_protocol_mail).pack(
+            side="left", padx=(0, 4)
+        )
+        ttk.Button(mail_btns, text="Ausgewähltes Protokoll senden", command=self._send_selected_protocol_mail).pack(
+            side="left", padx=4
+        )
+        self.mail_status_var = tk.StringVar(value="")
+        ttk.Label(mail_btns, textvariable=self.mail_status_var, style="Muted.TLabel").pack(side="left", padx=10)
+
+        row += 1
         btn_frame = ttk.Frame(tab)
         btn_frame.grid(row=row, column=0, columnspan=2, sticky="ew", padx=12, pady=8)
 
@@ -3011,6 +3129,9 @@ class BorgBackupGUI:
         pdf_btns.grid(row=1, column=0, sticky="ew", padx=5, pady=(0, 6))
         ttk.Button(pdf_btns, text="Öffnen", command=self._open_selected_protocol_pdf).pack(side="left", padx=(0, 4))
         ttk.Button(pdf_btns, text="Ordner", command=self._reveal_selected_protocol_pdf).pack(side="left", padx=4)
+        ttk.Button(pdf_btns, text="Per E-Mail senden", command=self._send_selected_protocol_mail).pack(
+            side="left", padx=4
+        )
         ttk.Button(pdf_btns, text="Löschen", command=self._delete_selected_protocol_pdf).pack(side="left", padx=4)
         ttk.Button(pdf_btns, text="Aktualisieren", command=self._refresh_protocol_pdf_list).pack(side="left", padx=4)
 
@@ -3326,14 +3447,193 @@ class BorgBackupGUI:
 
             self.protocol_status_var.set(f"PDF gespeichert: {pdf_path}")
             self.protocol_open_btn.config(state="normal")
+            if hasattr(self, "protocol_tree"):
+                self._refresh_protocol_pdf_list()
             if not auto_generated:
                 self._show_notice("PDF-Protokoll erfolgreich erstellt.", level="success")
+            self._maybe_send_protocol_mail(
+                pdf_path,
+                exit_code=last_exit,
+                auto_generated=auto_generated,
+            )
 
         except Exception as exc:
             err_msg = f"PDF-Erstellung fehlgeschlagen: {exc}"
             self._append_protocol_preview(f"[FEHLER] {err_msg}\n")
             if not auto_generated:
                 messagebox.showerror("Fehler", err_msg)
+
+    def _mail_settings_from_config(self) -> borg_mail.SmtpSettings:
+        try:
+            port = int(self.config_data.get("mail_smtp_port") or 587)
+        except (TypeError, ValueError):
+            port = 587
+        return borg_mail.SmtpSettings(
+            host=str(self.config_data.get("mail_smtp_host") or ""),
+            port=port,
+            user=str(self.config_data.get("mail_smtp_user") or ""),
+            password=str(self.config_data.get("mail_smtp_password") or ""),
+            security=str(self.config_data.get("mail_smtp_security") or "starttls"),
+        )
+
+    def _mail_context_fields(self, exit_code: object = None) -> dict[str, str]:
+        job = self.current_backup_job_name or self.config_data.get("profile_name") or "Backup"
+        server = (
+            (self.protocol_server_var.get().strip() if hasattr(self, "protocol_server_var") else "")
+            or str(self.config_data.get("protocol_server_name") or "")
+            or os.uname().nodename
+        )
+        if exit_code is None:
+            exit_code = self.status_data.get("last_exit_code")
+        status = borg_mail.status_label_for_exit_code(exit_code)
+        now = datetime.datetime.now()
+        return {
+            "job": str(job),
+            "status": status,
+            "server": str(server),
+            "date": now.strftime("%d.%m.%Y %H:%M"),
+            "exit_code": "" if exit_code is None else str(exit_code),
+        }
+
+    def _set_mail_status(self, text: str) -> None:
+        if hasattr(self, "mail_status_var"):
+            self.mail_status_var.set(text)
+
+    def _send_protocol_mail_async(
+        self,
+        *,
+        subject: str,
+        body: str,
+        attachments: list[str] | None = None,
+        success_message: str = "E-Mail gesendet.",
+        show_errors: bool = True,
+    ) -> None:
+        self._collect_config_from_ui()
+        settings = self._mail_settings_from_config()
+        mail_from = str(self.config_data.get("mail_from") or "")
+        mail_to = str(self.config_data.get("mail_to") or "")
+        self._set_mail_status("Sende E-Mail…")
+
+        def worker() -> None:
+            try:
+                borg_mail.send_mail(
+                    settings,
+                    mail_from=mail_from,
+                    mail_to=mail_to,
+                    subject=subject,
+                    body=body,
+                    attachments=attachments,
+                )
+                err: str | None = None
+            except borg_mail.MailError as exc:
+                err = str(exc)
+            except Exception as exc:
+                err = f"Unerwarteter Fehler: {exc}"
+
+            def done() -> None:
+                if err:
+                    self._set_mail_status(f"Fehler: {err}")
+                    self._append_protocol_preview(f"[E-Mail] Fehler: {err}\n")
+                    if show_errors:
+                        messagebox.showerror("E-Mail", err)
+                else:
+                    self._set_mail_status(success_message)
+                    self._append_protocol_preview(f"[E-Mail] {success_message}\n")
+
+            self.master.after(0, done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _maybe_send_protocol_mail(
+        self,
+        pdf_path: str,
+        *,
+        exit_code: object = None,
+        auto_generated: bool = False,
+    ) -> None:
+        """Send protocol PDF when mail is enabled and exit-code rules match."""
+        self._collect_config_from_ui()
+        if not bool(self.config_data.get("mail_enabled", False)):
+            return
+        if exit_code is None:
+            exit_code = self.status_data.get("last_exit_code")
+        if not borg_mail.should_send_for_exit_code(
+            exit_code,
+            on_success=bool(self.config_data.get("mail_on_success", True)),
+            on_warning=bool(self.config_data.get("mail_on_warning", True)),
+            on_failure=bool(self.config_data.get("mail_on_failure", True)),
+        ):
+            self._append_protocol_preview("[E-Mail] Regeln greifen nicht — kein Versand.\n")
+            return
+        fields = self._mail_context_fields(exit_code)
+        template = str(self.config_data.get("mail_subject_template") or borg_mail.DEFAULT_SUBJECT)
+        subject = borg_mail.render_subject(template, **fields)
+        body = (
+            f"Backup-Protokoll\n"
+            f"Job: {fields['job']}\n"
+            f"Status: {fields['status']} (Exit {fields['exit_code'] or '—'})\n"
+            f"Server: {fields['server']}\n"
+            f"Zeit: {fields['date']}\n"
+            f"PDF: {pdf_path}\n"
+        )
+        self._send_protocol_mail_async(
+            subject=subject,
+            body=body,
+            attachments=[pdf_path],
+            success_message=f"Protokoll gesendet an {self.config_data.get('mail_to', '')}.",
+            show_errors=not auto_generated,
+        )
+
+    def _send_test_protocol_mail(self) -> None:
+        self._collect_config_from_ui()
+        fields = self._mail_context_fields(self.status_data.get("last_exit_code"))
+        subject = borg_mail.render_subject(
+            "Test: {server} — Borg Backup GUI",
+            **fields,
+        )
+        body = (
+            "Dies ist eine Testmail von Borg Backup GUI.\n"
+            f"Server: {fields['server']}\n"
+            f"Zeit: {fields['date']}\n"
+            "Kein Protokoll-Anhang.\n"
+        )
+        self._send_protocol_mail_async(
+            subject=subject,
+            body=body,
+            attachments=None,
+            success_message="Testmail gesendet.",
+            show_errors=True,
+        )
+
+    def _send_selected_protocol_mail(self) -> None:
+        self._collect_config_from_ui()
+        if not hasattr(self, "protocol_tree"):
+            return
+        sel = self.protocol_tree.selection()
+        if not sel:
+            messagebox.showinfo("E-Mail", "Bitte zuerst ein Protokoll in der Liste auswählen.")
+            return
+        pdf_path = sel[0]
+        if not Path(pdf_path).is_file():
+            messagebox.showerror("E-Mail", f"Datei nicht gefunden:\n{pdf_path}")
+            return
+        fields = self._mail_context_fields(self.status_data.get("last_exit_code"))
+        template = str(self.config_data.get("mail_subject_template") or borg_mail.DEFAULT_SUBJECT)
+        subject = borg_mail.render_subject(template, **fields)
+        body = (
+            f"Manuell versendetes Backup-Protokoll.\n"
+            f"Job: {fields['job']}\n"
+            f"Server: {fields['server']}\n"
+            f"Zeit: {fields['date']}\n"
+            f"PDF: {pdf_path}\n"
+        )
+        self._send_protocol_mail_async(
+            subject=subject,
+            body=body,
+            attachments=[pdf_path],
+            success_message=f"Protokoll gesendet an {self.config_data.get('mail_to', '')}.",
+            show_errors=True,
+        )
 
     def _append_backup_log(self, text):
         self.log_queue.put(("backup", text))

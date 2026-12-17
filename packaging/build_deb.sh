@@ -26,7 +26,7 @@ mkdir -p \
   "$DEB_ROOT/lib/systemd/system"
 
 install -m 0644 \
-  borg_backup_gui.py borg_model.py borg_updates.py \
+  borg_backup_gui.py borg_model.py borg_updates.py borg_mail.py \
   borg_engine.py borg_daemon.py borg_ipc.py borg_sysconfig.py borg_mounts.py \
   "$DEB_ROOT/usr/lib/borg-backup-gui/"
 install -m 0755 start_gui.sh restore.sh "$DEB_ROOT/usr/lib/borg-backup-gui/"

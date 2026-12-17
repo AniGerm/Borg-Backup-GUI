@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.5
+
+- Protokolle: eingebauter SMTP-Versand der PDF-Protokolle (StartTLS/SSL), Auslöser bei Erfolg/Warnung/Fehler, Betreff-Platzhalter
+- Testmail und manueller Versand für ausgewählte Protokolle aus dem Protokolle-Tab
+
 ## 3.0.4
 
 - Übersicht: überflüssiger Untertitel entfernt

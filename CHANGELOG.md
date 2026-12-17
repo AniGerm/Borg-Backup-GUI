@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1
+
+- Packaging-Release: gleiche stabile 3.0-Funktionalität als GitHub-`.deb`, damit lokale 3.0.0-Installationen das Update sehen
+- CI: `polkitd`/`pkexec` statt entferntem `policykit-1` auf Ubuntu-26.04-Runnern
+
 ## 3.0.0
 
 - Stabiler Release der 3.0-Linie (Root-Dienst, polkit, Mehrziel-Backups)

@@ -6,7 +6,7 @@ Die GUI läuft als normaler Benutzer. Backups, Wiederherstellungen und Zeitplän
 führt der root-Systemdienst aus; die GUI steuert ihn über einen Unix-Socket (polkit).
 """
 
-__version__ = "3.0.0-rc5"
+__version__ = "3.0.0"
 
 import datetime
 import fcntl
@@ -24,12 +24,14 @@ import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from typing import Any
 
 for _vendor in (Path(__file__).resolve().parent / "vendor", Path("/usr/lib/borg-backup-gui/vendor")):
     if _vendor.is_dir() and str(_vendor) not in sys.path:
         sys.path.append(str(_vendor))
 
 import borg_ipc
+from borg_engine import extract_warning_paths
 from borg_ipc import IpcClient, IpcError
 from borg_model import (
     account_summary,
@@ -191,134 +193,43 @@ class BorgBackupGUI:
         except Exception:
             pass
         master.title(f"Borg Backup GUI v{__version__}")
-        master.geometry("1100x780")
-        self.ui = {
-            "bg": "#0b1220",
-            "surface": "#121a2b",
-            "surface2": "#182338",
-            "border": "#243149",
-            "text": "#e6edf7",
-            "muted": "#93a4bd",
-            "accent": "#14b8a6",
-            "danger": "#f87171",
-            "ok": "#34d399",
+        master.geometry("1200x920")
+        master.minsize(1080, 820)
+        # Light surfaces + navy accent („Calm Ops“)
+        self.ui: dict[str, Any] = {
+            "bg": "#F4F6FA",
+            "surface": "#FFFFFF",
+            "surface2": "#E8EEF6",
+            "border": "#C9D4E3",
+            "text": "#152033",
+            "muted": "#5B6B82",
+            "accent": "#1E3A5F",
+            "accent_hover": "#2A4A73",
+            "accent_soft": "#D7E3F4",
+            "running": "#2563EB",
+            "danger": "#B42318",
+            "danger_bg": "#FEF3F2",
+            "ok": "#027A48",
+            "ok_bg": "#ECFDF3",
+            # Klar gelb (nicht rötlich-braun) — rc1-Warnungen müssen von Rot unterscheidbar sein.
+            "warn": "#CA8A04",
+            "warn_bright": "#EAB308",
+            "warn_bg": "#FEF9C3",
+            "warn_ack": "#D97706",
+            "info_bg": "#EFF4FF",
+            "footer": "#E7EDF5",
+            "log_bg": "#0F172A",
+            "log_fg": "#E2E8F0",
+            "field": "#FFFFFF",
             "font": ("IBM Plex Sans", 10),
             "font_bold": ("IBM Plex Sans", 10, "bold"),
             "font_mono": ("IBM Plex Mono", 9),
-            "font_title": ("IBM Plex Sans", 13, "bold"),
+            "font_title": ("IBM Plex Sans", 16, "bold"),
+            "font_hero": ("IBM Plex Sans", 18, "bold"),
+            "font_small": ("IBM Plex Sans", 9),
         }
         self.style = ttk.Style()
-        self.style.theme_use("clam")
-        bg_color = self.ui["bg"]
-        fg_color = self.ui["text"]
-        acc_color = self.ui["accent"]
-        btn_color = self.ui["surface2"]
-
-        self.master.configure(bg=bg_color)
-
-        # Dropdown-Menü Farben in Menüs (inkl Combobox Dropdown) global festlegen
-        self.master.option_add("*TCombobox*Listbox.background", "#374151")
-        self.master.option_add("*TCombobox*Listbox.foreground", "#f8fafc")
-        self.master.option_add("*TCombobox*Listbox.selectBackground", "#0f766e")
-        self.master.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
-        self.master.option_add("*Listbox.background", "#374151")
-        self.master.option_add("*Listbox.foreground", "#f8fafc")
-        self.master.option_add("*Listbox.selectBackground", "#0f766e")
-        self.master.option_add("*Listbox.selectForeground", "#ffffff")
-
-        self.style.configure(".", background=bg_color, foreground=fg_color)
-
-        self.style.configure("TNotebook", background=bg_color, borderwidth=0)
-        self.style.configure(
-            "TNotebook.Tab",
-            padding=[20, 8],
-            font=("Segoe UI", 10, "bold"),
-            background="#374151",
-            foreground=fg_color,
-            borderwidth=0,
-        )
-        self.style.map("TNotebook.Tab", background=[("selected", acc_color)], foreground=[("selected", "#ffffff")])
-
-        self.style.configure("TFrame", background=bg_color)
-        self.style.configure(
-            "TLabel", background=bg_color, foreground=fg_color, font=self.ui.get("font", ("Segoe UI", 10))
-        )
-        self.style.configure(
-            "Muted.TLabel",
-            background=bg_color,
-            foreground=self.ui.get("muted", "#93a4bd"),
-            font=self.ui.get("font", ("Segoe UI", 10)),
-        )
-        self.style.configure(
-            "Title.TLabel",
-            background=bg_color,
-            foreground=fg_color,
-            font=self.ui.get("font_title", ("Segoe UI", 13, "bold")),
-        )
-        self.style.configure(
-            "Accent.TButton",
-            font=self.ui.get("font_bold", ("Segoe UI", 10, "bold")),
-            padding=8,
-            background=acc_color,
-            foreground="#042f2e",
-            borderwidth=0,
-        )
-        self.style.map("Accent.TButton", background=[("active", "#2dd4bf")])
-
-        self.style.configure(
-            "TButton",
-            font=("Segoe UI", 10, "bold"),
-            padding=8,
-            background=btn_color,
-            foreground=fg_color,
-            borderwidth=0,
-        )
-        self.style.map("TButton", background=[("active", acc_color), ("disabled", "#475569")])
-
-        self.style.configure(
-            "TEntry", fieldbackground="#374151", foreground=fg_color, insertcolor=fg_color, padding=5, borderwidth=0
-        )
-        self.style.configure(
-            "TSpinbox",
-            fieldbackground="#374151",
-            foreground=fg_color,
-            background=btn_color,
-            arrowcolor=fg_color,
-            insertcolor=fg_color,
-            padding=4,
-        )
-        self.style.map(
-            "TSpinbox",
-            fieldbackground=[("readonly", "#374151"), ("!disabled", "#374151")],
-            foreground=[("readonly", fg_color), ("!disabled", fg_color)],
-        )
-
-        self.style.configure("TCombobox", fieldbackground="#374151", foreground=fg_color, background=btn_color)
-        self.style.map(
-            "TCombobox",
-            fieldbackground=[("readonly", "#374151"), ("!readonly", "#374151")],
-            foreground=[("readonly", fg_color), ("!readonly", fg_color)],
-            selectbackground=[("readonly", acc_color)],
-        )
-
-        self.style.configure(
-            "TLabelframe", background=bg_color, foreground=fg_color, borderwidth=1, bordercolor="#475569"
-        )
-        self.style.configure(
-            "TLabelframe.Label", background=bg_color, foreground=acc_color, font=("Segoe UI", 11, "bold")
-        )
-        self.style.configure(
-            "Treeview",
-            background="#374151",
-            foreground=fg_color,
-            fieldbackground="#374151",
-            borderwidth=0,
-            rowheight=25,
-        )
-        self.style.map("Treeview", background=[("selected", acc_color)])
-        self.style.configure(
-            "Treeview.Heading", background=btn_color, foreground=fg_color, font=("Segoe UI", 10, "bold"), padding=5
-        )
+        self._apply_ui_theme()
 
         self.config_data = self._load_config()
         self._init_profiles_from_config()
@@ -380,41 +291,52 @@ class BorgBackupGUI:
         self.window_icon_image = None
         self.instance_server = None
         self.instance_server_thread = None
+        self._status_pulse_id = None
+        self._status_pulse_phase = 0
+        self._status_base_color = self.ui["muted"]
 
         self._set_window_icon()
 
-        self.footer = tk.Frame(master, bg="#111827")
+        self.footer = tk.Frame(master, bg=self.ui["footer"])
         self.footer.pack(fill="x", side="bottom")
         self.version_footer_var = tk.StringVar(value=f"v{__version__}")
         self.version_footer_label = tk.Label(
             self.footer,
             textvariable=self.version_footer_var,
             anchor="e",
-            bg="#111827",
-            fg="#64748b",
+            bg=self.ui["footer"],
+            fg=self.ui["muted"],
             padx=12,
             pady=6,
-            font=("IBM Plex Sans", 9),
+            font=self.ui["font_small"],
         )
         self.version_footer_label.pack(side="right")
         self.notice_var = tk.StringVar(value="")
         self.notice_label = tk.Label(
-            self.footer, textvariable=self.notice_var, anchor="w", bg="#111827", fg="#cbd5e1", padx=10, pady=6
+            self.footer,
+            textvariable=self.notice_var,
+            anchor="w",
+            bg=self.ui["footer"],
+            fg=self.ui["text"],
+            padx=10,
+            pady=6,
+            font=self.ui["font"],
         )
         self.notice_label.pack(side="left", fill="x", expand=True)
 
-        self.daemon_banner = tk.Frame(master, bg="#7f1d1d")
+        self.daemon_banner = tk.Frame(master, bg=self.ui["danger"])
         self.daemon_banner_var = tk.StringVar(value="")
         tk.Label(
             self.daemon_banner,
             textvariable=self.daemon_banner_var,
-            bg="#7f1d1d",
-            fg="#fee2e2",
+            bg=self.ui["danger"],
+            fg="#FFFFFF",
             anchor="w",
             justify="left",
             padx=12,
             pady=8,
             wraplength=820,
+            font=self.ui["font"],
         ).pack(side="left", fill="x", expand=True)
         self.daemon_start_btn = ttk.Button(
             self.daemon_banner, text="Dienst starten", command=self._start_daemon_service
@@ -422,7 +344,7 @@ class BorgBackupGUI:
         self.daemon_start_btn.pack(side="right", padx=10, pady=6)
 
         self.notebook = ttk.Notebook(master)
-        self.notebook.pack(fill="both", expand=True, padx=5, pady=5)
+        self.notebook.pack(fill="both", expand=True, padx=12, pady=(8, 4))
 
         self.tab_dashboard = ttk.Frame(self.notebook)
         self.notebook.add(self.tab_dashboard, text="Übersicht")
@@ -497,10 +419,190 @@ class BorgBackupGUI:
                 "die Oberfläche selbst braucht keine root-Rechte.",
             )
 
+    def _apply_ui_theme(self) -> None:
+        """Apply light + navy design tokens to ttk/Tk widgets."""
+        ui = self.ui
+        bg, fg, acc = ui["bg"], ui["text"], ui["accent"]
+        surface, surface2, border = ui["surface"], ui["surface2"], ui["border"]
+        muted, field = ui["muted"], ui["field"]
+        self.style.theme_use("clam")
+        self.master.configure(bg=bg)
+
+        self.master.option_add("*TCombobox*Listbox.background", field)
+        self.master.option_add("*TCombobox*Listbox.foreground", fg)
+        self.master.option_add("*TCombobox*Listbox.selectBackground", acc)
+        self.master.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
+        self.master.option_add("*Listbox.background", field)
+        self.master.option_add("*Listbox.foreground", fg)
+        self.master.option_add("*Listbox.selectBackground", acc)
+        self.master.option_add("*Listbox.selectForeground", "#FFFFFF")
+
+        self.style.configure(".", background=bg, foreground=fg, font=ui["font"])
+        self.style.configure("TNotebook", background=bg, borderwidth=0)
+        self.style.configure(
+            "TNotebook.Tab",
+            padding=[18, 9],
+            font=ui["font_bold"],
+            background=surface2,
+            foreground=muted,
+            borderwidth=0,
+        )
+        self.style.map(
+            "TNotebook.Tab",
+            background=[("selected", acc)],
+            foreground=[("selected", "#FFFFFF"), ("!selected", muted)],
+        )
+        self.style.configure("TFrame", background=bg)
+        self.style.configure("Card.TFrame", background=surface)
+        # Default labels match card surfaces (most widgets live inside LabelFrames).
+        self.style.configure("TLabel", background=surface, foreground=fg, font=ui["font"])
+        self.style.configure("Card.TLabel", background=surface, foreground=fg, font=ui["font"])
+        self.style.configure("Muted.TLabel", background=surface, foreground=muted, font=ui["font"])
+        self.style.configure("CardMuted.TLabel", background=surface, foreground=muted, font=ui["font_small"])
+        self.style.configure("Title.TLabel", background=bg, foreground=fg, font=ui["font_title"])
+        self.style.configure("Hero.TLabel", background=surface, foreground=fg, font=ui["font_hero"])
+        self.style.configure("Page.TLabel", background=bg, foreground=fg, font=ui["font"])
+        self.style.configure("PageMuted.TLabel", background=bg, foreground=muted, font=ui["font"])
+        self.style.configure(
+            "Accent.TButton",
+            font=ui["font_bold"],
+            padding=(14, 9),
+            background=acc,
+            foreground="#FFFFFF",
+            borderwidth=0,
+        )
+        self.style.map(
+            "Accent.TButton",
+            background=[("active", ui["accent_hover"]), ("disabled", border)],
+            foreground=[("disabled", muted)],
+        )
+        self.style.configure(
+            "TButton",
+            font=ui["font_bold"],
+            padding=(12, 8),
+            background=surface2,
+            foreground=fg,
+            borderwidth=0,
+        )
+        self.style.map(
+            "TButton",
+            background=[("active", ui["accent_soft"]), ("disabled", surface2)],
+            foreground=[("disabled", muted)],
+        )
+        self.style.configure(
+            "TEntry",
+            fieldbackground=field,
+            foreground=fg,
+            insertcolor=fg,
+            padding=6,
+            bordercolor=border,
+            lightcolor=border,
+            darkcolor=border,
+        )
+        self.style.configure(
+            "TSpinbox",
+            fieldbackground=field,
+            foreground=fg,
+            background=surface2,
+            arrowcolor=acc,
+            insertcolor=fg,
+            padding=4,
+            bordercolor=border,
+        )
+        self.style.map(
+            "TSpinbox",
+            fieldbackground=[("readonly", field), ("!disabled", field)],
+            foreground=[("readonly", fg), ("!disabled", fg)],
+        )
+        self.style.configure(
+            "TCombobox",
+            fieldbackground=field,
+            foreground=fg,
+            background=surface2,
+            arrowcolor=acc,
+            bordercolor=border,
+            padding=4,
+        )
+        self.style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", field), ("!readonly", field)],
+            foreground=[("readonly", fg), ("!readonly", fg)],
+            selectbackground=[("readonly", acc)],
+            selectforeground=[("readonly", "#FFFFFF")],
+        )
+        self.style.configure(
+            "TLabelframe",
+            background=surface,
+            foreground=fg,
+            borderwidth=1,
+            bordercolor=border,
+            relief="solid",
+        )
+        self.style.configure(
+            "TLabelframe.Label",
+            background=surface,
+            foreground=acc,
+            font=ui["font_bold"],
+        )
+        self.style.configure(
+            "Card.TLabelframe",
+            background=surface,
+            foreground=fg,
+            borderwidth=1,
+            bordercolor=border,
+            relief="solid",
+        )
+        self.style.configure(
+            "Card.TLabelframe.Label",
+            background=surface,
+            foreground=acc,
+            font=ui["font_bold"],
+        )
+        self.style.configure(
+            "Treeview",
+            background=field,
+            foreground=fg,
+            fieldbackground=field,
+            borderwidth=0,
+            rowheight=28,
+            font=ui["font"],
+        )
+        self.style.map(
+            "Treeview",
+            background=[("selected", ui["accent_soft"])],
+            foreground=[("selected", acc)],
+        )
+        self.style.configure(
+            "Treeview.Heading",
+            background=surface2,
+            foreground=acc,
+            font=ui["font_bold"],
+            padding=6,
+            borderwidth=0,
+        )
+        self.style.map("Treeview.Heading", background=[("active", ui["accent_soft"])])
+        self.style.configure(
+            "Horizontal.TProgressbar",
+            troughcolor=surface2,
+            background=acc,
+            bordercolor=border,
+            lightcolor=acc,
+            darkcolor=acc,
+            thickness=10,
+        )
+        self.style.configure("TCheckbutton", background=surface, foreground=fg, font=ui["font"])
+        self.style.map("TCheckbutton", background=[("active", surface)])
+        self.style.configure("TRadiobutton", background=surface, foreground=fg, font=ui["font"])
+        self.style.map("TRadiobutton", background=[("active", surface)])
+        self.style.configure("TScrollbar", background=surface2, troughcolor=bg, bordercolor=border, arrowcolor=acc)
+
     def _on_close(self):
         tray_enabled = bool(self.config_data.get("tray_enabled", True))
+        tray_alive = bool(self.tray_ready and (self.tray_icon is not None or self.native_indicator is not None))
 
-        if self.tray_runtime_available and tray_enabled:
+        # Only minimize when a live tray exists — otherwise Fenster-Schließen beendet die App
+        # (sonst steckt man ohne Tray-Menü fest).
+        if self.tray_runtime_available and tray_enabled and tray_alive:
             self._save_config()
             self._hide_window_to_tray()
             return
@@ -945,12 +1047,14 @@ class BorgBackupGUI:
             self.current_backup_started_at = self._parse_iso_time(str(current.get("started_at") or ""))
             self.backup_current_task = {"label": current.get("task_label", "")}
             stats = current.get("stats") or {}
+            if not was_running:
+                # Capture baseline before overwriting live counters.
+                self._reset_backup_progress()
             self.status_data["last_files_count"] = stats.get("files_count") or 0
             self.status_data["last_source_size"] = stats.get("source_size") or ""
             self.status_data["last_dedupe_size"] = stats.get("dedupe_size") or ""
             self.status_data["last_item"] = stats.get("last_item") or ""
-            if not was_running:
-                self._reset_backup_progress()
+            self.backup_last_item = str(stats.get("last_item") or self.backup_last_item or "")
         else:
             self.current_backup_job_name = None
             self.current_backup_started_at = None
@@ -1041,8 +1145,14 @@ class BorgBackupGUI:
         succeeded = bool(status.get("last_success_at")) and status.get("last_run_at", "") <= status.get(
             "last_success_at", ""
         )
-        if succeeded and exit_code in (0, 1) and not error:
+        if succeeded and exit_code == 0 and not error:
             self._show_notice(f"Backup „{job_name}“ erfolgreich beendet.", level="success", timeout_ms=10000)
+        elif succeeded and exit_code == 1:
+            self._show_notice(
+                f"Backup „{job_name}“ mit Warnungen abgeschlossen. Ampel gelb — Pfade prüfen oder akzeptieren.",
+                level="warning",
+                timeout_ms=16000,
+            )
         elif succeeded:
             self._show_notice(f"Backup „{job_name}“: {error}", level="warning", timeout_ms=14000)
         else:
@@ -1051,6 +1161,7 @@ class BorgBackupGUI:
         if succeeded and auto_pdf is not None and auto_pdf.get():
             self.master.after(1500, lambda: self._generate_pdf_report(auto_generated=True))
         self._refresh_archive_cache()
+        self._refresh_warning_panel()
 
     # --------------------------------------------------------- Konfiguration
     def _system_config_payload(self) -> dict:
@@ -1348,8 +1459,8 @@ class BorgBackupGUI:
             textvariable=self.schedule_overlap_var,
             justify="left",
             wraplength=760,
-            bg="#0b1220",
-            fg="#fbbf24",
+            bg=self.ui["surface"],
+            fg=self.ui["warn"],
             anchor="w",
         )
         self.schedule_overlap_label.pack(fill="x", padx=8, pady=(0, 8))
@@ -1397,97 +1508,199 @@ class BorgBackupGUI:
         self.master.after(0, self._refresh_schedule_volume_combo)
 
     def _build_dashboard_tab(self):
-        tab = self.tab_dashboard
+        outer = self.tab_dashboard
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(0, weight=1)
+        ui = self.ui
+
+        canvas = tk.Canvas(outer, bg=ui["bg"], highlightthickness=0, bd=0)
+        scroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+
+        tab = ttk.Frame(canvas)
         tab.columnconfigure(0, weight=1)
-        tab.rowconfigure(1, weight=1)
+        window_id = canvas.create_window((0, 0), window=tab, anchor="nw")
 
-        ttk.Label(tab, text="Backup Übersicht", font=("Arial", 16, "bold")).grid(
-            row=0, column=0, sticky="w", padx=12, pady=(12, 6)
-        )
+        def _sync_scroll_region(_event=None) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
 
-        status_frame = ttk.LabelFrame(tab, text="Aktueller Status")
-        status_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=8)
+        def _sync_inner_width(event) -> None:
+            canvas.itemconfigure(window_id, width=max(event.width, 1))
+
+        tab.bind("<Configure>", _sync_scroll_region)
+        canvas.bind("<Configure>", _sync_inner_width)
+
+        def _on_mousewheel(event) -> None:
+            delta = getattr(event, "delta", 0)
+            if delta:
+                canvas.yview_scroll(int(-1 * (delta / 120)), "units")
+            elif getattr(event, "num", None) == 4:
+                canvas.yview_scroll(-3, "units")
+            elif getattr(event, "num", None) == 5:
+                canvas.yview_scroll(3, "units")
+
+        for widget in (canvas, tab):
+            widget.bind("<MouseWheel>", _on_mousewheel)
+            widget.bind("<Button-4>", _on_mousewheel)
+            widget.bind("<Button-5>", _on_mousewheel)
+
+        ttk.Label(tab, text="Übersicht", style="Title.TLabel").grid(row=0, column=0, sticky="w", padx=16, pady=(16, 4))
+        ttk.Label(
+            tab,
+            text="Status, Fortschritt und Schnellaktionen — klar und ruhig.",
+            style="PageMuted.TLabel",
+        ).grid(row=0, column=0, sticky="e", padx=16, pady=(16, 4))
+
+        status_frame = ttk.LabelFrame(tab, text="Aktueller Status", style="Card.TLabelframe")
+        status_frame.grid(row=1, column=0, sticky="ew", padx=16, pady=(8, 6))
         status_frame.columnconfigure(1, weight=1)
 
-        self.status_canvas = tk.Canvas(status_frame, width=52, height=52, bg="#2e2e2e", highlightthickness=0)
-        self.status_canvas.grid(row=0, column=0, rowspan=4, padx=8, pady=8, sticky="n")
-        self.status_light = self.status_canvas.create_oval(6, 6, 46, 46, fill="#6e6e6e", outline="")
+        self.status_canvas = tk.Canvas(
+            status_frame,
+            width=72,
+            height=72,
+            bg=ui["surface"],
+            highlightthickness=0,
+            bd=0,
+        )
+        self.status_canvas.grid(row=0, column=0, rowspan=5, padx=(14, 8), pady=14, sticky="n")
+        # Soft pulse ring (animated while backup runs) + solid status disc
+        self.status_pulse_ring = self.status_canvas.create_oval(
+            4, 4, 68, 68, outline=ui["accent_soft"], width=3, fill=""
+        )
+        self.status_light = self.status_canvas.create_oval(14, 14, 58, 58, fill=ui["muted"], outline="")
 
         self.status_title_var = tk.StringVar(value="Noch kein Backup ausgeführt")
-        ttk.Label(status_frame, textvariable=self.status_title_var, font=("Arial", 12, "bold")).grid(
-            row=0, column=1, sticky="w", padx=6, pady=(8, 4)
+        ttk.Label(status_frame, textvariable=self.status_title_var, style="Hero.TLabel").grid(
+            row=0, column=1, sticky="w", padx=8, pady=(14, 2)
         )
 
         self.last_backup_var = tk.StringVar(value="Letzter Lauf: noch nie")
-        ttk.Label(status_frame, textvariable=self.last_backup_var).grid(row=1, column=1, sticky="w", padx=6, pady=2)
+        ttk.Label(status_frame, textvariable=self.last_backup_var, style="Card.TLabel").grid(
+            row=1, column=1, sticky="w", padx=8, pady=1
+        )
 
         self.next_backup_var = tk.StringVar(value="Nächstes geplantes Backup: deaktiviert")
-        ttk.Label(status_frame, textvariable=self.next_backup_var).grid(row=2, column=1, sticky="w", padx=6, pady=2)
+        ttk.Label(status_frame, textvariable=self.next_backup_var, style="CardMuted.TLabel").grid(
+            row=2, column=1, sticky="w", padx=8, pady=1
+        )
 
         self.last_error_var = tk.StringVar(value="Letzte Meldung: noch keine")
-        ttk.Label(status_frame, textvariable=self.last_error_var, wraplength=760).grid(
-            row=3, column=1, sticky="w", padx=6, pady=(2, 8)
-        )
+        ttk.Label(
+            status_frame, textvariable=self.last_error_var, style="Card.TLabel", wraplength=720, justify="left"
+        ).grid(row=3, column=1, sticky="ew", padx=8, pady=(4, 2))
 
         self.canary_status_var = tk.StringVar(value="Canary: noch kein Check")
-        ttk.Label(status_frame, textvariable=self.canary_status_var, font=("Arial", 9)).grid(
-            row=4, column=1, sticky="w", padx=6, pady=(0, 6)
+        ttk.Label(status_frame, textvariable=self.canary_status_var, style="CardMuted.TLabel").grid(
+            row=4, column=1, sticky="w", padx=8, pady=(0, 14)
         )
 
-        action_frame = ttk.LabelFrame(tab, text="Schnellaktionen")
-        action_frame.grid(row=2, column=0, sticky="ew", padx=12, pady=8)
-        ttk.Button(action_frame, text="Backup jetzt starten", command=self._start_backup).pack(
-            side="left", padx=8, pady=8
+        self.warn_frame = ttk.LabelFrame(tab, text="Backup-Warnungen", style="Card.TLabelframe")
+        self.warn_frame.grid(row=2, column=0, sticky="ew", padx=16, pady=6)
+        self.warn_frame.columnconfigure(0, weight=1)
+        self.warn_hint_var = tk.StringVar(
+            value="Pfadbezogene Warnungen: akzeptieren oder per Doppelklick auf die Ignore-Liste setzen."
+        )
+        ttk.Label(self.warn_frame, textvariable=self.warn_hint_var, style="CardMuted.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", padx=12, pady=(10, 4)
+        )
+        self.warn_paths_list = tk.Listbox(
+            self.warn_frame,
+            height=4,
+            activestyle="dotbox",
+            selectmode=tk.EXTENDED,
+            bg=ui["field"],
+            fg=ui["text"],
+            highlightthickness=1,
+            highlightbackground=ui["border"],
+            relief="flat",
+            font=ui["font_mono"],
+        )
+        self.warn_paths_list.grid(row=1, column=0, columnspan=3, sticky="ew", padx=12, pady=4)
+        self.warn_paths_list.bind("<Double-Button-1>", lambda _e: self._ignore_selected_warning_paths())
+        ttk.Button(
+            self.warn_frame,
+            text="Ausgewählte ignorieren (Exclude)",
+            command=self._ignore_selected_warning_paths,
+        ).grid(row=2, column=0, sticky="w", padx=12, pady=(4, 12))
+        ttk.Button(
+            self.warn_frame,
+            text="Alle ignorieren (Exclude)",
+            command=self._ignore_all_warning_paths,
+        ).grid(row=2, column=1, sticky="w", padx=4, pady=(4, 12))
+        ttk.Button(
+            self.warn_frame,
+            text="Warnungen akzeptieren & abschließen",
+            style="Accent.TButton",
+            command=self._acknowledge_backup_warnings,
+        ).grid(row=2, column=2, sticky="e", padx=12, pady=(4, 12))
+        self.warn_frame.grid_remove()
+
+        action_frame = ttk.LabelFrame(tab, text="Schnellaktionen", style="Card.TLabelframe")
+        action_frame.grid(row=3, column=0, sticky="ew", padx=16, pady=6)
+        ttk.Button(action_frame, text="Backup jetzt starten", style="Accent.TButton", command=self._start_backup).pack(
+            side="left", padx=12, pady=12
         )
         ttk.Button(action_frame, text="Status aktualisieren", command=self._refresh_dashboard_status).pack(
-            side="left", padx=8, pady=8
+            side="left", padx=4, pady=12
         )
 
-        update_frame = ttk.LabelFrame(tab, text="Software-Update")
-        update_frame.grid(row=3, column=0, sticky="ew", padx=12, pady=8)
+        update_frame = ttk.LabelFrame(tab, text="Software-Update", style="Card.TLabelframe")
+        update_frame.grid(row=4, column=0, sticky="ew", padx=16, pady=6)
         self.update_status_var = tk.StringVar(value=f"Version {__version__}")
-        ttk.Label(update_frame, textvariable=self.update_status_var).pack(side="left", padx=8, pady=8)
+        ttk.Label(update_frame, textvariable=self.update_status_var, style="Card.TLabel").pack(
+            side="left", padx=12, pady=12
+        )
         self.auto_update_var = tk.BooleanVar(value=bool(self.config_data.get("auto_update_check", True)))
         ttk.Checkbutton(update_frame, text="Automatisch prüfen", variable=self.auto_update_var).pack(
-            side="left", padx=8, pady=8
+            side="left", padx=8, pady=12
         )
         ttk.Button(update_frame, text="Nach Update suchen", command=self._check_for_app_update).pack(
-            side="left", padx=8, pady=8
+            side="left", padx=4, pady=12
         )
         ttk.Button(
             update_frame, text="Update installieren", style="Accent.TButton", command=self._install_app_update
-        ).pack(side="left", padx=8, pady=8)
+        ).pack(side="left", padx=8, pady=12)
 
-        stats_frame = ttk.LabelFrame(tab, text="Backup-Statistik")
-        stats_frame.grid(row=4, column=0, sticky="ew", padx=12, pady=8)
+        stats_frame = ttk.LabelFrame(tab, text="Backup-Statistik", style="Card.TLabelframe")
+        stats_frame.grid(row=5, column=0, sticky="ew", padx=16, pady=6)
+        stats_frame.columnconfigure(0, weight=1)
         stats_frame.columnconfigure(1, weight=1)
+
+        self.backup_progress_var = tk.StringVar(value="Fortschritt: –")
+        self.backup_progress = ttk.Progressbar(stats_frame, mode="determinate", maximum=100)
+        self.backup_progress.grid(row=0, column=0, columnspan=2, sticky="ew", padx=12, pady=(12, 4))
+        ttk.Label(stats_frame, textvariable=self.backup_progress_var, style="Card.TLabel").grid(
+            row=1, column=0, columnspan=2, sticky="w", padx=12, pady=(0, 6)
+        )
 
         self.backup_files_var = tk.StringVar(value="Gefundene/verarbeitete Dateien: 0")
         self.backup_source_size_var = tk.StringVar(value="Quellgröße: noch keine Daten")
         self.backup_dedupe_size_var = tk.StringVar(value="Dedupliziert: noch keine Daten")
         self.backup_last_item_var = tk.StringVar(value="Zuletzt: noch keine Daten")
 
-        ttk.Label(stats_frame, textvariable=self.backup_files_var).grid(
-            row=0, column=0, sticky="w", padx=8, pady=(8, 2)
+        ttk.Label(stats_frame, textvariable=self.backup_files_var, style="Card.TLabel").grid(
+            row=2, column=0, sticky="w", padx=12, pady=(4, 2)
         )
-        ttk.Label(stats_frame, textvariable=self.backup_source_size_var).grid(
-            row=0, column=1, sticky="w", padx=8, pady=(8, 2)
+        ttk.Label(stats_frame, textvariable=self.backup_source_size_var, style="Card.TLabel").grid(
+            row=2, column=1, sticky="w", padx=12, pady=(4, 2)
         )
-        ttk.Label(stats_frame, textvariable=self.backup_dedupe_size_var).grid(
-            row=1, column=0, sticky="w", padx=8, pady=(2, 4)
+        ttk.Label(stats_frame, textvariable=self.backup_dedupe_size_var, style="Card.TLabel").grid(
+            row=3, column=0, sticky="nw", padx=12, pady=(2, 4)
         )
-        ttk.Label(stats_frame, textvariable=self.backup_last_item_var, wraplength=720).grid(
-            row=1, column=1, sticky="w", padx=8, pady=(2, 4)
+        ttk.Label(stats_frame, textvariable=self.backup_last_item_var, style="Card.TLabel", width=72, anchor="w").grid(
+            row=3, column=1, sticky="ew", padx=12, pady=(2, 4)
         )
         ttk.Label(
             stats_frame,
-            text="Hinweis: Quell- und Deduplizierungsgröße werden beim Abschluss des Backups final berechnet.",
-            font=("Segoe UI", 8),
-            foreground="#94a3b8",
-        ).grid(row=2, column=0, columnspan=2, sticky="w", padx=8, pady=(0, 6))
+            text="Prozent bei Backups ist eine Schätzung anhand der Dateizahl des letzten Laufs.",
+            style="CardMuted.TLabel",
+        ).grid(row=4, column=0, columnspan=2, sticky="w", padx=12, pady=(0, 12))
 
-        tray_frame = ttk.LabelFrame(tab, text="Hintergrundsymbol in der Statusleiste")
-        tray_frame.grid(row=5, column=0, sticky="ew", padx=12, pady=(0, 12))
+        tray_frame = ttk.LabelFrame(tab, text="Hintergrundsymbol in der Statusleiste", style="Card.TLabelframe")
+        tray_frame.grid(row=6, column=0, sticky="ew", padx=16, pady=(6, 16))
         tray_frame.columnconfigure(3, weight=1)
 
         self.tray_enabled_var = tk.BooleanVar(value=bool(self.config_data.get("tray_enabled", True)))
@@ -1497,9 +1710,11 @@ class BorgBackupGUI:
             variable=self.tray_enabled_var,
             command=self._on_tray_settings_change,
         )
-        tray_check.grid(row=0, column=0, padx=8, pady=8, sticky="w")
+        tray_check.grid(row=0, column=0, padx=12, pady=12, sticky="w")
 
-        ttk.Label(tray_frame, text="Icon-Stil:").grid(row=0, column=1, padx=(8, 4), pady=8, sticky="e")
+        ttk.Label(tray_frame, text="Icon-Stil:", style="Card.TLabel").grid(
+            row=0, column=1, padx=(8, 4), pady=12, sticky="e"
+        )
         self.tray_icon_style_var = tk.StringVar(value=self.config_data.get("tray_icon_style", "disk"))
         tray_style_combo = ttk.Combobox(
             tray_frame,
@@ -1508,14 +1723,16 @@ class BorgBackupGUI:
             state="readonly",
             width=10,
         )
-        tray_style_combo.grid(row=0, column=2, padx=4, pady=8, sticky="w")
+        tray_style_combo.grid(row=0, column=2, padx=4, pady=12, sticky="w")
 
         tray_apply_btn = ttk.Button(tray_frame, text="Tray anwenden", command=self._on_tray_settings_change)
         tray_apply_btn.grid(row=0, column=3, padx=8, pady=8, sticky="w")
 
         ttk.Label(
-            tray_frame, text="Schliessen minimiert in den Tray. Beenden erfolgt über das Tray-Menü.", font=("Arial", 9)
-        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=8, pady=(0, 8))
+            tray_frame,
+            text="Schliessen minimiert in den Tray (Beenden über Tray-Menü). Fehlt das Tray, beendet Schliessen die App.",
+            style="CardMuted.TLabel",
+        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=12, pady=(0, 12))
 
         if not self.tray_supported:
             tray_check.state(["disabled"])
@@ -1525,8 +1742,8 @@ class BorgBackupGUI:
             ttk.Label(
                 tray_frame,
                 text=f"Tray nicht geladen: {detail}",
-                font=("Arial", 9),
-            ).grid(row=2, column=0, columnspan=4, sticky="w", padx=8, pady=(0, 8))
+                style="CardMuted.TLabel",
+            ).grid(row=2, column=0, columnspan=4, sticky="w", padx=12, pady=(0, 12))
         elif self.is_root:
             tray_check.state(["disabled"])
             tray_style_combo.state(["disabled"])
@@ -1724,7 +1941,7 @@ class BorgBackupGUI:
         dialog.geometry("500x500")
         dialog.transient(self.master)
         dialog.grab_set()
-        dialog.configure(bg="#1f2937")
+        dialog.configure(bg=self.ui["bg"])
 
         frame = ttk.Frame(dialog, padding=20)
         frame.pack(fill="both", expand=True)
@@ -1885,7 +2102,7 @@ class BorgBackupGUI:
         dialog.geometry("500x450")
         dialog.transient(self.master)
         dialog.grab_set()
-        dialog.configure(bg="#1f2937")
+        dialog.configure(bg=self.ui["bg"])
 
         frame = ttk.Frame(dialog, padding=20)
         frame.pack(fill="both", expand=True)
@@ -2283,7 +2500,7 @@ class BorgBackupGUI:
 
         # Backend-Typ-Hinweis
         self.backend_hint_var = tk.StringVar(value="")
-        ttk.Label(common_frame, textvariable=self.backend_hint_var, font=("Arial", 8), foreground="#0f766e").grid(
+        ttk.Label(common_frame, textvariable=self.backend_hint_var, style="Muted.TLabel").grid(
             row=3, column=1, sticky="w", padx=5
         )
 
@@ -2346,10 +2563,10 @@ class BorgBackupGUI:
         self.source_exclude_list = tk.Listbox(
             exc_frame,
             height=6,
-            bg=self.ui.get("surface", "#121a2b"),
-            fg=self.ui.get("text", "#e6edf7"),
-            selectbackground=self.ui.get("accent", "#14b8a6"),
-            selectforeground="#042f2e",
+            bg=self.ui["field"],
+            fg=self.ui["text"],
+            selectbackground=self.ui["accent"],
+            selectforeground="#FFFFFF",
             relief="flat",
             borderwidth=0,
             font=self.ui.get("font_mono", ("Courier", 9)),
@@ -2395,7 +2612,16 @@ class BorgBackupGUI:
         log_frame.rowconfigure(0, weight=1)
 
         self.log_widget = tk.Text(
-            log_frame, state="disabled", bg="#1e1e1e", fg="#00ff00", font=("Courier", 9), wrap=tk.WORD
+            log_frame,
+            state="disabled",
+            bg=self.ui["log_bg"],
+            fg=self.ui["log_fg"],
+            font=self.ui["font_mono"],
+            wrap=tk.WORD,
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=self.ui["border"],
         )
         self.log_widget.grid(row=0, column=0, sticky="nsew", padx=2, pady=2)
         log_scroll = ttk.Scrollbar(log_frame, command=self.log_widget.yview)
@@ -2503,9 +2729,11 @@ class BorgBackupGUI:
         self.restore_paths_text = tk.Text(
             tab,
             height=3,
-            bg="#374151",
-            fg="#f8fafc",
-            insertbackground="#f8fafc",
+            bg=self.ui["field"],
+            fg=self.ui["text"],
+            insertbackground=self.ui["text"],
+            highlightbackground=self.ui["border"],
+            highlightthickness=1,
             relief="flat",
             font=self.ui.get("font_mono", ("Courier", 9)),
         )
@@ -2524,7 +2752,13 @@ class BorgBackupGUI:
         )
         self.restore_warning_var = tk.StringVar(value="")
         tk.Label(
-            tab, textvariable=self.restore_warning_var, bg=self.ui["bg"], fg="#fbbf24", justify="left", anchor="w"
+            tab,
+            textvariable=self.restore_warning_var,
+            bg=self.ui["bg"],
+            fg=self.ui["warn"],
+            justify="left",
+            anchor="w",
+            font=self.ui["font"],
         ).grid(row=6, column=1, columnspan=2, sticky="w", padx=4)
         self.restore_path_var.trace_add("write", lambda *_a: self._update_restore_warning())
 
@@ -2550,7 +2784,18 @@ class BorgBackupGUI:
             row=0, column=1, sticky="w", padx=8
         )
 
-        self.restore_log = tk.Text(tab, state="disabled", bg="#1e1e1e", fg="#00ff00", height=10, font=("Courier", 9))
+        self.restore_log = tk.Text(
+            tab,
+            state="disabled",
+            bg=self.ui["log_bg"],
+            fg=self.ui["log_fg"],
+            height=10,
+            font=self.ui["font_mono"],
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=self.ui["border"],
+        )
         self.restore_log.grid(row=9, column=0, columnspan=3, sticky="nsew", padx=12, pady=(6, 12))
         self.master.after(400, self._refresh_restore_job_combo)
 
@@ -2747,7 +2992,17 @@ class BorgBackupGUI:
         preview_frame.rowconfigure(0, weight=1)
 
         self.protocol_preview = tk.Text(
-            preview_frame, state="disabled", bg="#1e1e1e", fg="#e2e8f0", font=("Courier", 9), wrap=tk.WORD, height=14
+            preview_frame,
+            state="disabled",
+            bg=self.ui["log_bg"],
+            fg=self.ui["log_fg"],
+            font=self.ui["font_mono"],
+            wrap=tk.WORD,
+            height=14,
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=self.ui["border"],
         )
         self.protocol_preview.grid(row=0, column=0, sticky="nsew", padx=3, pady=3)
 
@@ -3138,14 +3393,14 @@ class BorgBackupGUI:
         if hasattr(self, "notice_var"):
             self.notice_var.set("")
         if hasattr(self, "notice_label"):
-            self.notice_label.configure(bg="#111827", fg="#cbd5e1")
+            self.notice_label.configure(bg=self.ui["footer"], fg=self.ui["text"])
 
     def _show_notice(self, text, level="info", timeout_ms=7000):
         palette = {
-            "info": ("#0f172a", "#e2e8f0"),
-            "success": ("#14532d", "#dcfce7"),
-            "warning": ("#78350f", "#fef3c7"),
-            "error": ("#7f1d1d", "#fee2e2"),
+            "info": (self.ui["info_bg"], self.ui["accent"]),
+            "success": (self.ui["ok_bg"], self.ui["ok"]),
+            "warning": (self.ui["warn_bg"], self.ui["warn"]),
+            "error": (self.ui["danger_bg"], self.ui["danger"]),
         }
         bg, fg = palette.get(level, palette["info"])
         self.notice_var.set(text)
@@ -3156,18 +3411,123 @@ class BorgBackupGUI:
         if timeout_ms:
             self.notice_after_id = self.master.after(timeout_ms, self._clear_notice)
 
+    @staticmethod
+    def _ellipsize_middle(text: str, max_len: int = 68) -> str:
+        """Keep stats/path labels one line so the Statistik frame height stays fixed."""
+        cleaned = " ".join(str(text or "").split())
+        if len(cleaned) <= max_len:
+            return cleaned
+        if max_len < 8:
+            return cleaned[:max_len]
+        left = (max_len - 3) // 2
+        right = max_len - 3 - left
+        return f"{cleaned[:left]}...{cleaned[-right:]}"
+
+    def _set_last_item_label(self, path: str, *, running: bool = False) -> None:
+        if not hasattr(self, "backup_last_item_var"):
+            return
+        if not path:
+            self.backup_last_item_var.set("Zuletzt: arbeite..." if running else "Zuletzt: noch keine Daten")
+            return
+        self.backup_last_item_var.set(f"Zuletzt: {self._ellipsize_middle(path)}")
+
+    def _update_backup_progress_ui(self) -> None:
+        if not hasattr(self, "backup_progress"):
+            return
+        if not self.backup_running:
+            try:
+                self.backup_progress.stop()
+            except tk.TclError:
+                pass
+            self.backup_progress.configure(mode="determinate")
+            self.backup_progress["value"] = 0
+            self.backup_progress_var.set("Fortschritt: –")
+            return
+
+        current = self.daemon_status.get("current") or {}
+        stats = current.get("stats") or {}
+        task_label = str(current.get("task_label") or "")
+        task_index = int(current.get("task_index") or 0)
+        task_count = max(int(current.get("task_count") or 1), 1)
+        files = int(stats.get("files_count") or self.status_data.get("last_files_count") or 0)
+        raw_pct = stats.get("percent")
+
+        if raw_pct is not None:
+            try:
+                self.backup_progress.stop()
+            except tk.TclError:
+                pass
+            self.backup_progress.configure(mode="determinate")
+            value = max(0.0, min(float(raw_pct), 100.0))
+            self.backup_progress["value"] = value
+            self.backup_progress_var.set(f"Fortschritt: {value:.0f}% — {task_label or 'läuft…'}")
+            return
+
+        baseline = int(getattr(self, "_progress_baseline_files", 0) or 0)
+        if not baseline:
+            job_name = str(current.get("job") or self.current_backup_job_name or "")
+            entry = (self.status_data.get("jobs") or {}).get(job_name) or {}
+            baseline = int(entry.get("last_files_count") or 0)
+
+        phase_start = ((task_index - 1) / task_count) * 100.0 if task_index else 0.0
+        phase_weight = 100.0 / task_count
+        label_l = task_label.lower()
+        is_create = "backup" in label_l or label_l.startswith("starte")
+
+        if baseline > 0 and files > 0 and is_create:
+            try:
+                self.backup_progress.stop()
+            except tk.TclError:
+                pass
+            self.backup_progress.configure(mode="determinate")
+            within = min(files / float(baseline), 0.99)
+            value = phase_start + within * phase_weight
+            self.backup_progress["value"] = value
+            self.backup_progress_var.set(
+                f"Fortschritt: ~{value:.0f}% — {files:,} Dateien (geschätzt nach letztem Lauf)"
+            )
+            return
+
+        if task_count > 1 and task_index:
+            try:
+                self.backup_progress.stop()
+            except tk.TclError:
+                pass
+            self.backup_progress.configure(mode="determinate")
+            value = phase_start + 0.2 * phase_weight
+            self.backup_progress["value"] = value
+            self.backup_progress_var.set(
+                f"Fortschritt: Schritt {task_index}/{task_count} — {task_label or '…'}"
+                + (f" ({files:,} Dateien)" if files else "")
+            )
+            return
+
+        # No baseline yet (first backup): indeterminate bar + file count.
+        if str(self.backup_progress.cget("mode")) != "indeterminate":
+            self.backup_progress.configure(mode="indeterminate")
+            self.backup_progress.start(12)
+        self.backup_progress_var.set(
+            f"Fortschritt: {files:,} Dateien — {task_label or 'läuft…'} (noch keine %-Schätzung)"
+        )
+
     def _reset_backup_progress(self):
         self.backup_files_seen = 0
         self.backup_last_item = ""
         self.backup_list_log_counter = 0
+        # Capture baseline once when a run starts (before live counters overwrite it).
+        job_name = self.current_backup_job_name or self.config_data.get("profile_name") or ""
+        entry = (self.status_data.get("jobs") or {}).get(job_name) or {}
+        self._progress_baseline_files = int(
+            entry.get("last_files_count") or self.status_data.get("last_files_count") or 0
+        )
         if hasattr(self, "backup_files_var"):
             self.backup_files_var.set("Gefundene/verarbeitete Dateien: 0")
         if hasattr(self, "backup_source_size_var"):
             self.backup_source_size_var.set("Quellgröße: wird beim Abschluss berechnet")
         if hasattr(self, "backup_dedupe_size_var"):
             self.backup_dedupe_size_var.set("Dedupliziert: wird beim Abschluss berechnet")
-        if hasattr(self, "backup_last_item_var"):
-            self.backup_last_item_var.set("Zuletzt: arbeite...")
+        self._set_last_item_label("", running=True)
+        self._update_backup_progress_ui()
         self.status_data["last_files_count"] = 0
         self.status_data["last_source_size"] = ""
         self.status_data["last_dedupe_size"] = ""
@@ -3198,9 +3558,8 @@ class BorgBackupGUI:
             files_count = self.backup_files_seen or self.status_data.get("last_files_count", 0)
             if hasattr(self, "backup_files_var"):
                 self.backup_files_var.set(f"Gefundene/verarbeitete Dateien: {files_count}")
-            if hasattr(self, "backup_last_item_var"):
-                last_item = self.backup_last_item or self.status_data.get("last_item", "")
-                self.backup_last_item_var.set(f"Zuletzt: {last_item[:110]}" if last_item else "Zuletzt: arbeite...")
+            last_item = self.backup_last_item or self.status_data.get("last_item", "")
+            self._set_last_item_label(str(last_item), running=True)
             if hasattr(self, "backup_source_size_var"):
                 src = self.status_data.get("last_source_size", "")
                 self.backup_source_size_var.set(
@@ -3211,12 +3570,13 @@ class BorgBackupGUI:
                 self.backup_dedupe_size_var.set(
                     f"Dedupliziert: {ded}" if ded else "Dedupliziert: wird beim Abschluss berechnet"
                 )
+            self._update_backup_progress_ui()
             return
 
         files_count = self.status_data.get("last_files_count", 0)
         source_size = self.status_data.get("last_source_size", "") or "noch keine Daten"
         dedupe_size = self.status_data.get("last_dedupe_size", "") or "noch keine Daten"
-        last_item = self.status_data.get("last_item", "") or "noch keine Daten"
+        last_item = self.status_data.get("last_item", "") or ""
 
         if hasattr(self, "backup_files_var"):
             self.backup_files_var.set(f"Gefundene/verarbeitete Dateien: {files_count}")
@@ -3224,8 +3584,8 @@ class BorgBackupGUI:
             self.backup_source_size_var.set(f"Quellgröße: {source_size}")
         if hasattr(self, "backup_dedupe_size_var"):
             self.backup_dedupe_size_var.set(f"Dedupliziert: {dedupe_size}")
-        if hasattr(self, "backup_last_item_var"):
-            self.backup_last_item_var.set(f"Zuletzt: {last_item}")
+        self._set_last_item_label(last_item if last_item != "noch keine Daten" else "")
+        self._update_backup_progress_ui()
 
     def _stats_missing_from_status(self):
         if not self.status_data.get("last_success_at"):
@@ -3260,8 +3620,9 @@ class BorgBackupGUI:
                 self.backup_dedupe_size_var.set(f"Dedupliziert: {progress_match.group(3)}")
             if hasattr(self, "backup_files_var"):
                 self.backup_files_var.set(f"Gefundene/verarbeitete Dateien: {progress_match.group(4)}")
-            if hasattr(self, "backup_last_item_var"):
-                self.backup_last_item_var.set(f"Zuletzt: {progress_match.group(5)[:110]}")
+            self.backup_last_item = progress_match.group(5).strip()
+            self._set_last_item_label(self.backup_last_item, running=True)
+            self._update_backup_progress_ui()
             self._set_live_stats(
                 files_count=progress_match.group(4),
                 source_size=progress_match.group(1),
@@ -3279,8 +3640,7 @@ class BorgBackupGUI:
             if hasattr(self, "backup_files_var"):
                 self.backup_files_var.set(f"Gefundene/verarbeitete Dateien: {self.backup_files_seen}")
             self.backup_last_item = clean_item
-            if hasattr(self, "backup_last_item_var"):
-                self.backup_last_item_var.set(f"Zuletzt: {clean_item[:110]}")
+            self._set_last_item_label(clean_item, running=True)
             self._set_live_stats(files_count=self.backup_files_seen, last_item=clean_item[:110])
             # Pro Datei das ganze Dashboard neu zu zeichnen frisst CPU/RAM – drosseln.
             self._update_dashboard_status()
@@ -3387,8 +3747,25 @@ class BorgBackupGUI:
             return
         self._save_config()
         self._sync_autostart_override()
+
+        tray_enabled = bool(self.config_data.get("tray_enabled", True))
+        has_tray = self.tray_icon is not None or self.native_indicator is not None
+
+        # Style-only change: never tear down AppIndicator (PASSIVE+recreate races and
+        # the GNOME panel often drops the StatusNotifierItem permanently).
+        if tray_enabled and has_tray:
+            self.tray_icon_signature = None
+            color, _ = self._compute_status_traffic_light()
+            if self.backup_running:
+                color = self.ui["running"]
+            self._update_tray_status_icon(color)
+            self._sync_running_tray_animation()
+            self._update_dashboard_status()
+            self._show_notice("Tray-Einstellungen übernommen.", level="success")
+            return
+
         self.native_indicator_failed = False
-        self._setup_tray_icon(force_restart=True)
+        self._setup_tray_icon(force_restart=False)
         self._update_dashboard_status()
         self._show_notice("Tray-Einstellungen übernommen.", level="success")
 
@@ -3609,8 +3986,9 @@ class BorgBackupGUI:
             return False
 
         self._update_tray_menu_labels()
-
         if self.backup_running:
+            # Keep AppIndicator colour in sync even if a status event was missed.
+            self._update_tray_status_icon(self.ui["running"])
             self._schedule_tray_live_refresh(1000)
         else:
             self._schedule_tray_live_refresh(15000)
@@ -3622,8 +4000,12 @@ class BorgBackupGUI:
             return True
 
         try:
+            # Unique id each create: reusing "borg_backup_gui" after PASSIVE often
+            # leaves the Ubuntu AppIndicators extension with no visible item.
+            self._tray_indicator_gen = getattr(self, "_tray_indicator_gen", 0) + 1
+            indicator_id = f"borg_backup_gui_{self._tray_indicator_gen}"
             indicator = AyatanaAppIndicator3.Indicator.new(
-                "borg_backup_gui", "", AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
+                indicator_id, "", AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
             )
             self.native_indicator = indicator
 
@@ -3631,12 +4013,21 @@ class BorgBackupGUI:
                 self.native_indicator_thread = threading.Thread(target=Gtk.main, daemon=True)
                 self.native_indicator_thread.start()
 
+            # Prefer live daemon status before first paint (avoids sticky red/warn icon).
+            try:
+                snap = self.ipc.call("get_status")
+                if isinstance(snap, dict):
+                    self._apply_daemon_status(snap)
+            except Exception:
+                pass
             initial_color, _ = self._compute_status_traffic_light()
+            if self.backup_running:
+                initial_color = self.ui["running"]
             if GLib is not None:
                 menu = self._build_native_indicator_menu()
                 title = self.status_title_var.get() if hasattr(self, "status_title_var") else "Borg Backup GUI"
                 status_kind = self._tray_icon_status_kind(initial_color)
-                rgb = tuple(int(initial_color[i : i + 2], 16) for i in (1, 3, 5))
+                rgb = self._hex_to_rgb(initial_color)
                 startup_image = self._build_tray_icon_image((*rgb, 255), status_kind, self.tray_running_animation_phase)
 
                 def _activate_indicator():
@@ -3644,7 +4035,7 @@ class BorgBackupGUI:
                         icon_path = self._tray_icon_file_path()
                         startup_image.save(icon_path, "PNG")
                         self._tray_icon_path = icon_path
-                        path_str = str(icon_path)
+                        path_str = str(icon_path.resolve())
                         if hasattr(indicator, "set_icon_full"):
                             indicator.set_icon_full(path_str, title or "Borg Backup GUI")
                         else:
@@ -3705,15 +4096,21 @@ class BorgBackupGUI:
             self.native_indicator = None
             try:
                 if GLib is not None:
+                    # Wait for PASSIVE on the Gtk thread so a following recreate
+                    # cannot race (ACTIVE new + PASSIVE old → invisible tray).
+                    done = threading.Event()
 
                     def _deactivate_native():
                         try:
                             indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.PASSIVE)
                         except Exception:
                             pass
+                        finally:
+                            done.set()
                         return False
 
                     GLib.idle_add(_deactivate_native)
+                    done.wait(timeout=2.0)
                 else:
                     indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.PASSIVE)
             except Exception:
@@ -3873,28 +4270,42 @@ class BorgBackupGUI:
     def _tray_icon_status_kind(self, color_hex):
         if self.backup_running:
             return "running"
-        if color_hex == "#28a745":
+        if color_hex == self.ui["ok"]:
             return "ok"
-        if color_hex == "#dc3545":
+        if color_hex == self.ui["danger"]:
             return "error"
-        if color_hex == "#e0a800":
+        if color_hex in (self.ui["warn"], self.ui.get("warn_bright"), self.ui.get("warn_ack")):
             return "warning"
         return "idle"
+
+    @staticmethod
+    def _hex_to_rgb(color_hex: str) -> tuple[int, int, int]:
+        value = color_hex.lstrip("#")
+        if len(value) != 6:
+            return (30, 58, 95)
+        return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
 
     def _build_tray_icon_image(self, status_color, status_kind="idle", animation_phase=0):
         size = 64
         image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
 
-        bg = (35, 35, 35, 245)
+        navy = self._hex_to_rgb(self.ui["accent"])
+        running = self._hex_to_rgb(self.ui["running"])
+        # While running: whole tile bright blue so the panel state is unmistakable.
+        if status_kind == "running":
+            bg = (*running, 255)
+        else:
+            bg = (*navy, 245)
         draw.rounded_rectangle((4, 4, 60, 60), radius=14, fill=bg)
 
         if status_kind == "running":
-            draw.rounded_rectangle((6, 6, 58, 58), radius=13, outline=status_color, width=4)
+            ring = (255, 255, 255, 220) if animation_phase % 2 == 0 else (210, 230, 255, 220)
+            draw.rounded_rectangle((6, 6, 58, 58), radius=13, outline=ring, width=3)
 
         style = self.config_data.get("tray_icon_style", "disk")
-        fg = (245, 245, 245, 255)
-        muted = (180, 180, 180, 255)
+        fg = (245, 248, 252, 255)
+        muted = (180, 198, 220, 255)
 
         if style == "shield":
             draw.polygon([(32, 12), (48, 18), (45, 38), (32, 51), (19, 38), (16, 18)], fill=fg)
@@ -3916,7 +4327,7 @@ class BorgBackupGUI:
 
         r = 9
         sx, sy = 49, 15
-        draw.ellipse((sx - r - 2, sy - r - 2, sx + r + 2, sy + r + 2), fill=(17, 24, 39, 255))
+        draw.ellipse((sx - r - 2, sy - r - 2, sx + r + 2, sy + r + 2), fill=(*navy, 255))
         draw.ellipse((sx - r, sy - r, sx + r, sy + r), fill=status_color)
         if status_kind == "running":
             if animation_phase % 2 == 0:
@@ -3931,7 +4342,8 @@ class BorgBackupGUI:
             return
 
         try:
-            icon_image = self._build_tray_icon_image((34, 197, 94, 255), "ok")
+            ok_rgb = (*self._hex_to_rgb(self.ui["ok"]), 255)
+            icon_image = self._build_tray_icon_image(ok_rgb, "ok")
             self.window_icon_image = ImageTk.PhotoImage(icon_image)
             self.master.iconphoto(True, self.window_icon_image)
         except Exception:
@@ -3946,15 +4358,20 @@ class BorgBackupGUI:
             icon_path = self._tray_icon_file_path()
             img.save(icon_path, "PNG")
             self._tray_icon_path = icon_path
-
+            # AppIndicator requires a str path; Path objects fail silently on update.
+            path_str = str(icon_path.resolve())
+            desc = description or "Borg Backup GUI"
             indicator = self.native_indicator
 
             def _do_update():
                 try:
                     if hasattr(indicator, "set_icon_full"):
-                        indicator.set_icon_full(icon_path, description or "Borg Backup GUI")
+                        indicator.set_icon_full(path_str, desc)
                     else:
-                        indicator.set_icon(icon_path)
+                        indicator.set_icon(path_str)
+                    # Nudge status so some panels actually repaint the icon.
+                    if hasattr(indicator, "set_status"):
+                        indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
                 except Exception:
                     pass
                 return False  # run once only
@@ -3965,7 +4382,9 @@ class BorgBackupGUI:
 
     def _tray_icon_file_path(self):
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        return CONFIG_DIR / "tray-icon.png"
+        # Rotating names: AppIndicator often ignores updates to the same path.
+        self._tray_icon_seq = (getattr(self, "_tray_icon_seq", 0) + 1) % 12
+        return CONFIG_DIR / f"tray-icon-{self._tray_icon_seq}.png"
 
     def _sync_running_tray_animation(self):
         if self.tray_running_animation_id is not None:
@@ -3974,7 +4393,10 @@ class BorgBackupGUI:
             except Exception:
                 pass
             self.tray_running_animation_id = None
-        self.tray_running_animation_phase = 0
+        if self.backup_running:
+            self._tick_running_tray_animation()
+        else:
+            self.tray_running_animation_phase = 0
 
     def _periodic_tray_health_check(self):
         """Prüft regelmässig, ob das Tray-Icon noch lebt und startet es ggf. neu."""
@@ -3989,7 +4411,28 @@ class BorgBackupGUI:
             self.tray_ready = False
             return
 
-        if self.tray_icon is not None or self.native_indicator is not None:
+        if self.native_indicator is not None:
+            # Soft recover: a PASSIVE race can leave the object alive but panel-empty.
+            indicator = self.native_indicator
+            if GLib is not None:
+
+                def _nudge_active():
+                    try:
+                        indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+                    except Exception:
+                        pass
+                    return False
+
+                GLib.idle_add(_nudge_active)
+            if not self.tray_ready:
+                self.tray_icon_signature = None
+                color, _ = self._compute_status_traffic_light()
+                if self.backup_running:
+                    color = self.ui["running"]
+                self._update_tray_status_icon(color)
+            return
+
+        if self.tray_icon is not None:
             return
 
         # Kein Tray-Icon, aber Tray sollte aktiv sein → neu starten (ohne false Gtk.main_level-Check).
@@ -4007,9 +4450,18 @@ class BorgBackupGUI:
 
     def _tick_running_tray_animation(self):
         self.tray_running_animation_id = None
-        self.tray_running_animation_phase = 0
+        if not self.backup_running:
+            self.tray_running_animation_phase = 0
+            return
+        self.tray_running_animation_phase = (self.tray_running_animation_phase + 1) % 2
+        # Always paint with the dedicated running blue, never the last exit-code colour.
+        self._update_tray_status_icon(self.ui["running"], self.tray_running_animation_phase)
+        self.tray_running_animation_id = self.master.after(700, self._tick_running_tray_animation)
 
     def _update_tray_status_icon(self, color_hex, animation_phase=None):
+        # While a backup runs, force running-blue regardless of stale traffic-light colour.
+        if self.backup_running:
+            color_hex = self.ui["running"]
         status_kind = self._tray_icon_status_kind(color_hex)
         if animation_phase is None:
             animation_phase = self.tray_running_animation_phase if status_kind == "running" else 0
@@ -4028,7 +4480,7 @@ class BorgBackupGUI:
 
         if self.native_indicator is not None:
             try:
-                rgb = tuple(int(color_hex[i : i + 2], 16) for i in (1, 3, 5))
+                rgb = self._hex_to_rgb(color_hex)
                 img = self._build_tray_icon_image((*rgb, 255), status_kind, animation_phase)
                 self._set_native_indicator_icon_from_image(img, title)
             except Exception:
@@ -4040,48 +4492,110 @@ class BorgBackupGUI:
             return
 
         try:
-            rgb = tuple(int(color_hex[i : i + 2], 16) for i in (1, 3, 5))
+            rgb = self._hex_to_rgb(color_hex)
             self.tray_icon.icon = self._build_tray_icon_image((*rgb, 255), status_kind, animation_phase)
             self.tray_icon.title = title
         except Exception:
             pass
         self.tray_icon_signature = icon_signature
 
+    def _warnings_fingerprint(self) -> str:
+        return "|".join(
+            [
+                str(self.status_data.get("last_success_at") or ""),
+                str(self.status_data.get("last_exit_code")),
+                str(self.status_data.get("last_error") or ""),
+            ]
+        )
+
+    def _warnings_acknowledged(self) -> bool:
+        ack = self.config_data.get("warnings_ack") or {}
+        if not isinstance(ack, dict):
+            return False
+        return bool(ack.get("fingerprint")) and ack.get("fingerprint") == self._warnings_fingerprint()
+
+    def _current_warning_paths(self) -> list[str]:
+        texts: list[str] = [str(self.status_data.get("last_error") or "")]
+        for result in self.status_data.get("last_dest_results") or []:
+            if isinstance(result, dict):
+                texts.append(str(result.get("warnings") or ""))
+                texts.append(str(result.get("error") or ""))
+        return extract_warning_paths(*texts)
+
+    def _all_exclude_paths(self) -> set[str]:
+        found: set[str] = set()
+        for raw in self.config_data.get("exclude_folders") or []:
+            text = str(raw or "").strip()
+            if text:
+                found.add(text)
+        for src in self.config_data.get("sources") or []:
+            if not isinstance(src, dict):
+                continue
+            for raw in src.get("excludes") or []:
+                text = str(raw or "").strip()
+                if text:
+                    found.add(text)
+        job = self._active_job() if hasattr(self, "_active_job") else None
+        if isinstance(job, dict):
+            for raw in job.get("exclude_folders") or []:
+                text = str(raw or "").strip()
+                if text:
+                    found.add(text)
+            for src in job.get("sources") or []:
+                if not isinstance(src, dict):
+                    continue
+                for raw in src.get("excludes") or []:
+                    text = str(raw or "").strip()
+                    if text:
+                        found.add(text)
+        return found
+
+    def _visible_warning_paths(self) -> list[str]:
+        excluded = self._all_exclude_paths()
+        return [path for path in self._current_warning_paths() if path not in excluded]
+
     def _compute_status_traffic_light(self):
         now = datetime.datetime.now()
         last_success = self._parse_iso_time(self.status_data.get("last_success_at", ""))
         exit_code = self.status_data.get("last_exit_code", None)
 
-        color = "#6e6e6e"
+        color = self.ui["muted"]
         title = "Noch kein Backup ausgeführt"
 
         if self.backup_running:
-            color = "#2d7ff9"
+            color = self.ui["running"]
             title = "Backup läuft gerade"
         elif exit_code == 0 and last_success:
             age_hours = (now - last_success).total_seconds() / 3600.0
             if age_hours <= 24:
-                color = "#28a745"
+                color = self.ui["ok"]
                 title = "Backup aktuell und erfolgreich"
             elif age_hours <= 48:
-                color = "#e0a800"
+                color = self.ui["warn_bright"]
                 title = "Backup erfolgreich, aber nicht mehr tagesaktuell"
             else:
-                color = "#dc3545"
+                color = self.ui["danger"]
                 title = "Letztes erfolgreiches Backup ist zu alt"
         elif exit_code == 1 and last_success:
             age_hours = (now - last_success).total_seconds() / 3600.0
-            if age_hours <= 24:
-                color = "#e0a800"
-                title = "Backup mit Warnungen abgeschlossen"
+            if self._warnings_acknowledged():
+                if age_hours <= 24:
+                    color = self.ui["ok"]
+                    title = "Warnungen akzeptiert — Backup als OK gewertet"
+                elif age_hours <= 48:
+                    color = self.ui["warn_ack"]
+                    title = "Warnungen akzeptiert, Backup aber nicht mehr tagesaktuell"
+                else:
+                    color = self.ui["danger"]
+                    title = "Akzeptierte Warnungen, Backup aber zu alt"
             elif age_hours <= 48:
-                color = "#e0a800"
-                title = "Backup mit Warnungen, aber nicht mehr tagesaktuell"
+                color = self.ui["warn_bright"]
+                title = "Backup mit Warnungen abgeschlossen"
             else:
-                color = "#dc3545"
+                color = self.ui["danger"]
                 title = "Letztes Backup hatte Warnungen und ist zu alt"
         elif exit_code is not None:
-            color = "#dc3545"
+            color = self.ui["danger"]
             title = "Letztes Backup fehlgeschlagen"
 
         return color, title
@@ -4335,8 +4849,12 @@ class BorgBackupGUI:
 
         color, title = self._compute_status_traffic_light()
 
-        self.status_canvas.itemconfig(self.status_light, fill=color)
+        self._status_base_color = color
+        if hasattr(self, "status_light"):
+            self.status_canvas.itemconfig(self.status_light, fill=color)
+            self.status_canvas.configure(bg=self.ui["surface"])
         self.status_title_var.set(title)
+        self._sync_status_pulse()
         self._update_tray_status_icon(color)
         self._sync_running_tray_animation()
         self._update_tray_menu_labels()
@@ -4367,9 +4885,9 @@ class BorgBackupGUI:
             if dedupe_size:
                 progress_parts.append(f"Dedupe {dedupe_size}")
             detail = " | ".join(progress_parts) if progress_parts else "arbeite..."
-            self.last_error_var.set(f"Letzte Meldung: Backup läuft... {detail}")
+            self.last_error_var.set(f"Letzte Meldung: Backup läuft… {detail}")
         elif last_error:
-            self.last_error_var.set(f"Letzte Meldung: {last_error}")
+            self.last_error_var.set(f"Letzte Meldung: {self._ellipsize_middle(str(last_error), 220)}")
         elif last_run:
             duration = self.status_data.get("last_duration_sec", None)
             if isinstance(duration, (int, float)):
@@ -4390,7 +4908,185 @@ class BorgBackupGUI:
             else:
                 self.canary_status_var.set("⏳ Canary: noch kein Check")
 
+        self._refresh_warning_panel()
         self._restore_stats_from_status()
+
+    def _refresh_warning_panel(self) -> None:
+        if not hasattr(self, "warn_frame"):
+            return
+        exit_code = self.status_data.get("last_exit_code")
+        acknowledged = self._warnings_acknowledged()
+        # Nach „Akzeptieren“ verschwindet der komplette Warnkomplex.
+        if acknowledged or self.backup_running or exit_code != 1:
+            self.warn_frame.grid_remove()
+            return
+
+        paths = self._visible_warning_paths()
+        has_warning_text = bool(str(self.status_data.get("last_error") or "").strip())
+        if not paths and not has_warning_text:
+            self.warn_frame.grid_remove()
+            return
+
+        self.warn_frame.grid()
+        if paths:
+            self.warn_hint_var.set(
+                f"{len(paths)} Pfad-Warnung(en). Doppelklick/Buttons → Exclude-Liste, oder akzeptieren → Ampel grün."
+            )
+        else:
+            self.warn_hint_var.set("Alle Warnpfade sind auf der Exclude-Liste. Noch „Akzeptieren“ für grüne Ampel.")
+
+        if hasattr(self, "warn_paths_list"):
+            current = list(self.warn_paths_list.get(0, tk.END))
+            if current != paths:
+                self.warn_paths_list.delete(0, tk.END)
+                for path in paths:
+                    self.warn_paths_list.insert(tk.END, path)
+            if paths:
+                self.warn_paths_list.grid()
+            else:
+                self.warn_paths_list.grid_remove()
+
+    def _acknowledge_backup_warnings(self) -> None:
+        if self.status_data.get("last_exit_code") != 1:
+            self._show_notice("Keine offenen Warnungen zum Akzeptieren.", level="info")
+            return
+        self.config_data["warnings_ack"] = {
+            "fingerprint": self._warnings_fingerprint(),
+            "at": datetime.datetime.now().isoformat(timespec="seconds"),
+        }
+        self._write_user_config()
+        if hasattr(self, "warn_frame"):
+            self.warn_frame.grid_remove()
+        self._update_dashboard_status(force=True)
+        self._show_notice("Warnungen akzeptiert — Status jetzt grün.", level="success", timeout_ms=10000)
+
+    def _format_exclude_confirm(self, paths: list[str]) -> str:
+        cleaned = [str(p).strip() for p in paths if str(p).strip()]
+        if not cleaned:
+            return "Pfad ist jetzt auf der Exclude-Liste."
+        if len(cleaned) == 1:
+            return f"Pfad „{self._ellipsize_middle(cleaned[0], 90)}“ ist jetzt auf der Exclude-Liste."
+        preview = ", ".join(self._ellipsize_middle(p, 42) for p in cleaned[:2])
+        extra = f" (+{len(cleaned) - 2} weitere)" if len(cleaned) > 2 else ""
+        return f"{len(cleaned)} Pfade sind jetzt auf der Exclude-Liste: {preview}{extra}"
+
+    def _source_for_absolute_path(self, path: str) -> dict | None:
+        best = None
+        best_len = -1
+        for src in self.config_data.get("sources") or []:
+            if not isinstance(src, dict):
+                continue
+            base = str(src.get("path") or "").rstrip("/") or "/"
+            if base == "/":
+                match = path.startswith("/")
+                length = 1
+            else:
+                match = path == base or path.startswith(base + "/")
+                length = len(base)
+            if match and length > best_len:
+                best = src
+                best_len = length
+        return best
+
+    def _add_paths_to_excludes(self, paths: list[str]) -> int:
+        added = 0
+        for path in paths:
+            path = str(path or "").strip()
+            if not path.startswith("/"):
+                continue
+            src = self._source_for_absolute_path(path)
+            if src is None:
+                # Fallback: global exclude list / root source
+                excludes = list(self.config_data.get("exclude_folders") or [])
+                if path not in excludes:
+                    excludes.append(path)
+                    self.config_data["exclude_folders"] = excludes
+                    added += 1
+                continue
+            excludes = list(src.get("excludes") or [])
+            if path not in excludes:
+                excludes.append(path)
+                src["excludes"] = excludes
+                added += 1
+        if added:
+            sync_sources_to_flat(self.config_data)
+            # Listbox muss vor _save_config/_commit_exclude_list_to_source aktuell sein,
+            # sonst überschreibt die alte Listbox die neuen Excludes.
+            if hasattr(self, "_load_exclude_listbox") and hasattr(self, "_selected_source_dict"):
+                self._load_exclude_listbox(self._selected_source_dict())
+            job = self._active_job()
+            if job:
+                job["sources"] = list(self.config_data.get("sources") or [])
+                sync_sources_to_flat(job)
+            if hasattr(self, "_refresh_sources_tree_counts_only"):
+                self._refresh_sources_tree_counts_only()
+            self._save_config(push=True)
+        return added
+
+    def _ignore_selected_warning_paths(self) -> None:
+        if not hasattr(self, "warn_paths_list"):
+            return
+        selection = list(self.warn_paths_list.curselection())
+        if not selection:
+            self._show_notice("Bitte zuerst einen oder mehrere Pfade auswählen.", level="info")
+            return
+        paths = [self.warn_paths_list.get(i) for i in selection]
+        added = self._add_paths_to_excludes(paths)
+        self._refresh_warning_panel()
+        if added:
+            self._show_notice(self._format_exclude_confirm(paths), level="success", timeout_ms=12000)
+        else:
+            self._show_notice(
+                "Ausgewählte Pfade waren bereits auf der Exclude-Liste.",
+                level="info",
+                timeout_ms=8000,
+            )
+
+    def _ignore_all_warning_paths(self) -> None:
+        paths = self._visible_warning_paths()
+        if not paths:
+            self._show_notice("Keine Pfade zum Ignorieren gefunden.", level="info")
+            return
+        added = self._add_paths_to_excludes(paths)
+        self._refresh_warning_panel()
+        if added:
+            self._show_notice(self._format_exclude_confirm(paths), level="success", timeout_ms=12000)
+        else:
+            self._show_notice("Alle Warnpfade waren bereits auf der Exclude-Liste.", level="info", timeout_ms=8000)
+
+    def _sync_status_pulse(self) -> None:
+        """Soft ring pulse around the status disc while a backup is running."""
+        if not hasattr(self, "status_pulse_ring"):
+            return
+        if self.backup_running:
+            if self._status_pulse_id is None:
+                self._status_pulse_phase = 0
+                self._tick_status_pulse()
+            return
+        if self._status_pulse_id is not None:
+            try:
+                self.master.after_cancel(self._status_pulse_id)
+            except Exception:
+                pass
+            self._status_pulse_id = None
+        self.status_canvas.itemconfig(self.status_pulse_ring, outline=self.ui["accent_soft"], width=3)
+
+    def _tick_status_pulse(self) -> None:
+        if not self.backup_running or not hasattr(self, "status_pulse_ring"):
+            self._status_pulse_id = None
+            return
+        self._status_pulse_phase = (self._status_pulse_phase + 1) % 24
+        # Ease between soft wash and brighter running blue
+        phase = self._status_pulse_phase
+        width = 2 + (phase if phase < 12 else 24 - phase) // 4
+        outline = self.ui["running"] if 4 <= phase <= 16 else self.ui["accent_soft"]
+        try:
+            self.status_canvas.itemconfig(self.status_pulse_ring, outline=outline, width=max(2, width))
+            self.status_canvas.itemconfig(self.status_light, fill=self.ui["running"])
+        except tk.TclError:
+            self._status_pulse_id = None
+            return
+        self._status_pulse_id = self.master.after(90, self._tick_status_pulse)
 
     def _start_backup(self, from_scheduler=False, job_name: str | None = None):
         # Zeitpläne führt ausschließlich der Systemdienst aus.
@@ -4441,7 +5137,8 @@ class BorgBackupGUI:
 
             self._daemon_call_async("run_job", {"job": target_job}, on_done=done)
 
-        self._push_config_if_changed(on_done=after_push, force=True)
+        # Only push when config actually changed — avoids polkit password on every start.
+        self._push_config_if_changed(on_done=after_push)
 
     def _stop_backup(self) -> None:
         current = self.daemon_status.get("current") or {}
@@ -5819,7 +6516,7 @@ class BorgBackupGUI:
         dialog.geometry("640x520")
         dialog.transient(self.master)
         dialog.grab_set()
-        dialog.configure(bg=self.ui.get("bg", "#0b1220"))
+        dialog.configure(bg=self.ui["bg"])
         frame = ttk.Frame(dialog, padding=16)
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)

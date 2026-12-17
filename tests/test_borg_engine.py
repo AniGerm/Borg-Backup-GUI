@@ -39,13 +39,26 @@ def test_plan_creates_one_task_per_destination_with_safe_argv(sys_paths: SystemP
 
 
 def test_plan_includes_canary_file_and_pattern(sys_paths: SystemPaths) -> None:
+    # Default source "/" already covers the canary — do not list it again as a
+    # create root (duplicate archive items break extract --stdout).
     plan = _plan(sys_paths, make_config(), path_exists=lambda _p: True)
 
     assert plan.canary is not None
     assert Path(plan.canary.path).is_file()
     create = plan.tasks[0].cmd
-    assert plan.canary.path in create[create.index("--") :]
+    roots = create[create.index("--") + 2 :]
+    assert plan.canary.path not in roots
     assert f"--pattern=+{plan.canary.rel_path}" in create
+
+    # Narrow sources that do not cover the canary still get an explicit root.
+    plan2 = _plan(
+        sys_paths,
+        make_config(sources=[{"path": "/home", "label": "Home", "excludes": []}]),
+        path_exists=lambda _p: True,
+    )
+    create2 = plan2.tasks[0].cmd
+    assert plan2.canary is not None
+    assert plan2.canary.path in create2[create2.index("--") + 2 :]
 
 
 def test_plan_maintenance_on_primary_only_by_default(sys_paths: SystemPaths) -> None:
@@ -149,6 +162,10 @@ def test_canary_roundtrip(sys_paths: SystemPaths) -> None:
     ok, stored, _msg = engine.check_canary_content(text, info.expected_hash)
     assert ok and stored == info.expected_hash
 
+    # Duplicate extract --stdout (same path archived twice) must still verify.
+    ok_dup, stored_dup, _ = engine.check_canary_content(text + text, info.expected_hash)
+    assert ok_dup and stored_dup == info.expected_hash
+
     tampered = text.replace("System", "Other")
     assert not engine.check_canary_content(tampered, info.expected_hash)[0]
     older = engine.write_canary(sys_paths, "System", datetime(2026, 1, 1))
@@ -219,3 +236,14 @@ def test_run_command_missing_binary() -> None:
     result = engine.run_command(["/nonexistent/borg"], {})
     assert result.exit_code == -1 and result.error
     assert "Exit-Code" not in engine.describe_failure(result)
+
+
+def test_extract_warning_paths_from_summary() -> None:
+    text = (
+        "Backup mit Warnungen beendet: /var/lib/docker/x/x-json.log: file changed ; "
+        "/home/max/img.qcow2: file changed while we backed it up"
+    )
+    assert engine.extract_warning_paths(text) == [
+        "/var/lib/docker/x/x-json.log",
+        "/home/max/img.qcow2",
+    ]

@@ -96,6 +96,7 @@ class WorkItem:
     task_index: int = 0
     task_count: int = 0
     stats: engine.LiveStats = field(default_factory=engine.LiveStats)
+    warning_lines: list[str] = field(default_factory=list)
     stop_event: threading.Event = field(default_factory=threading.Event)
 
     def summary(self) -> dict[str, Any]:
@@ -395,6 +396,8 @@ class Daemon:
                     self._last_progress_emit = now
                     self.broadcast("progress", {"id": item.id, "job": item.job, "line": line.strip()})
                 return
+            if engine.is_borg_warning_line(line) and len(item.warning_lines) < 50:
+                item.warning_lines.append(line.strip())
             engine.apply_stats_line(item.stats, line)
             self.log(channel, line, job=item.job)
 
@@ -432,15 +435,35 @@ class Daemon:
         dest_results: list[dict[str, Any]] = []
         maintenance_errors: list[str] = []
         check_ok = compact_ok = False
+        create_tasks = sum(1 for t in plan.tasks if t.kind == "create")
+        creates_done = 0
         for index, task in enumerate(plan.tasks, start=1):
             if item.stop_event.is_set():
                 break
+            # Skip prune/check/compact when every create failed — stale locks / SSH drops
+            # would only pile on more lock-timeout noise.
+            if (
+                task.kind != "create"
+                and create_tasks
+                and creates_done >= create_tasks
+                and not any(r["ok"] for r in dest_results)
+            ):
+                self.log(
+                    "backup",
+                    f"[INFO] {task.label} übersprungen (kein erfolgreiches Create).",
+                    job=name,
+                )
+                continue
             item.task_index = index
             item.task_label = task.label
             self.emit_status()
             self.log("backup", f">>> {task.label}", job=name)
             result = self._run_task(item, task.cmd, task.env)
             if task.kind == "create":
+                creates_done += 1
+                warnings = engine.summarize_warnings(item.warning_lines) or engine.summarize_warnings(
+                    (result.stderr or "").splitlines()
+                )
                 dest_results.append(
                     {
                         "id": task.dest_id,
@@ -448,10 +471,14 @@ class Daemon:
                         "ok": result.ok,
                         "exit_code": result.exit_code,
                         "error": "" if result.ok else engine.describe_failure(result),
+                        "warnings": warnings if result.exit_code == 1 else "",
                     }
                 )
+                item.warning_lines.clear()
                 if not result.ok and not result.stopped:
                     self.log("backup", f"[WARNUNG] Ziel {task.dest_name} fehlgeschlagen.", job=name)
+                elif warnings:
+                    self.log("backup", f"[WARNUNG] {task.dest_name}: {warnings}", job=name)
                 if index == len(plan.targets) and plan.canary and not item.stop_event.is_set():
                     self._verify_canary(item, plan, dest_results)
             elif not result.ok:
@@ -483,7 +510,15 @@ class Daemon:
                 error = "Backup fehlgeschlagen: " + "; ".join(str(r["error"]) for r in dest_results)
         else:
             exit_code = max(int(r["exit_code"]) for r in dest_results)
-            error = "Backup mit Warnungen beendet." if exit_code == 1 else ""
+            if exit_code == 1:
+                details = [str(r.get("warnings") or "") for r in dest_results if r.get("warnings")]
+                error = "Backup mit Warnungen beendet"
+                if details:
+                    error += ": " + "; ".join(details)
+                else:
+                    error += "."
+            else:
+                error = ""
         if maintenance_errors and not stopped:
             error = (error + " " if error else "") + "Wartung: " + "; ".join(maintenance_errors)
         self._finish_backup(item, started, exit_code, error, dest_results, plan, success=ok_count > 0 and not stopped)

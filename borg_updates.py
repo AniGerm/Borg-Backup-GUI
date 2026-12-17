@@ -94,19 +94,53 @@ def app_version(fallback: str = "0.0.0") -> str:
 
 
 def is_version_newer(remote: str, local: str) -> bool:
-    def parse(value: str) -> list[int]:
-        parts = re.sub(r"^[vV]", "", value.strip()).split(".")
-        out: list[int] = []
-        for part in parts:
-            match = re.match(r"^(\d+)", part)
-            out.append(int(match.group(1)) if match else 0)
-        return out
+    """True when ``remote`` is a newer release than ``local``.
 
-    left, right = parse(remote), parse(local)
-    width = max(len(left), len(right))
-    left += [0] * (width - len(left))
-    right += [0] * (width - len(right))
-    return left > right
+    Numeric parts compare as usual. A final release (``3.0.0``) is newer than
+    its prerelease (``3.0.0-rc6``); among prereleases the higher rc/alpha/beta wins.
+    """
+
+    def parse(value: str) -> tuple[list[int], tuple[int, int] | None]:
+        raw = re.sub(r"^[vV]", "", value.strip())
+        match = re.match(
+            r"^(\d+(?:\.\d+)*)(?:[-.]?(rc|a|b|alpha|beta)(\d+))?$",
+            raw,
+            re.IGNORECASE,
+        )
+        if not match:
+            parts: list[int] = []
+            for part in raw.split("."):
+                num = re.match(r"^(\d+)", part)
+                parts.append(int(num.group(1)) if num else 0)
+            return parts, None
+        parts = [int(piece) for piece in match.group(1).split(".")]
+        if not match.group(2):
+            return parts, None
+        kind = match.group(2).lower()
+        rank = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}[kind]
+        return parts, (rank, int(match.group(3)))
+
+    def cmp(left: tuple[list[int], tuple[int, int] | None], right: tuple[list[int], tuple[int, int] | None]) -> int:
+        left_nums, left_pre = left
+        right_nums, right_pre = right
+        width = max(len(left_nums), len(right_nums))
+        left_nums = left_nums + [0] * (width - len(left_nums))
+        right_nums = right_nums + [0] * (width - len(right_nums))
+        if left_nums != right_nums:
+            return 1 if left_nums > right_nums else -1
+        if left_pre is None and right_pre is None:
+            return 0
+        if left_pre is None:
+            return 1
+        if right_pre is None:
+            return -1
+        if left_pre > right_pre:
+            return 1
+        if left_pre < right_pre:
+            return -1
+        return 0
+
+    return cmp(parse(remote), parse(local)) > 0
 
 
 def release_to_deb_info(release: dict[str, Any]) -> DebReleaseInfo | None:

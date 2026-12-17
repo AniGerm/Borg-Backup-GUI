@@ -265,10 +265,30 @@ def write_canary(paths: SystemPaths, job_name: str, now: datetime | None = None)
     return CanaryInfo(path=str(path), rel_path=str(path).lstrip("/"), expected_hash=expected)
 
 
+def _canary_covered_by_includes(canary_path: str, includes: list[str]) -> bool:
+    """True if ``canary_path`` is already inside an include root (or listed itself)."""
+    path = str(canary_path)
+    for include in includes:
+        root = str(include).rstrip("/") or "/"
+        if path == include or path == root:
+            return True
+        if root == "/":
+            return True
+        if path.startswith(root + "/"):
+            return True
+    return False
+
+
 def check_canary_content(text: str, expected_hash: str) -> tuple[bool, str, str]:
     """Return ``(ok, stored_hash, message)`` for extracted canary content."""
     if not text.strip():
         return False, "", "Canary-Datei leer oder nicht im Archiv"
+    # When the canary path was both under an include root (e.g. "/") and listed as
+    # an extra create path, borg stores the item twice; extract --stdout concatenates.
+    if len(text) >= 2 and len(text) % 2 == 0:
+        half = len(text) // 2
+        if text[:half] == text[half:]:
+            text = text[:half]
     stored = ""
     data_lines: list[str] = []
     for line in text.strip().split("\n"):
@@ -331,7 +351,11 @@ def plan_backup(
             canary = write_canary(paths, job_name, current)
         else:
             canary = CanaryInfo(str(paths.canary_file), str(paths.canary_file).lstrip("/"), "")
-        if canary.path not in includes:
+        # Do not list the canary as an extra create root when a parent include
+        # already covers it — borg would store the path twice and
+        # ``extract --stdout`` would concatenate both copies (hash check fails).
+        # ``--pattern=+…`` below still re-includes it when it sits under an exclude.
+        if canary.path not in includes and not _canary_covered_by_includes(canary.path, includes):
             includes.append(canary.path)
 
     tasks: list[Task] = []
@@ -610,3 +634,90 @@ def describe_failure(result: CommandResult) -> str:
     interesting = [line for line in lines if not line.startswith("terminating with")]
     hint = (interesting or lines or [""])[-1][:300]
     return f"Exit-Code {result.exit_code}" + (f": {hint}" if hint else "")
+
+
+_WARNING_MARKERS = (
+    "file changed while we backed it up",
+    "permission denied",
+    "failed to extract",
+    "failed to",
+    "is not a contiguous file",
+)
+
+
+def is_borg_warning_line(line: str) -> bool:
+    low = line.lower()
+    return any(marker in low for marker in _WARNING_MARKERS)
+
+
+def summarize_warnings(lines: list[str], *, limit: int = 3) -> str:
+    """Short human-readable summary of borg warning lines (exit code 1)."""
+    hits: list[str] = []
+    seen: set[str] = set()
+    for raw in lines:
+        text = raw.strip()
+        if not text or not is_borg_warning_line(text):
+            continue
+        # Prefer the path/message after the last "] " log prefix if present.
+        msg = text.split("] ", 1)[-1] if "] " in text else text
+        key = msg.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        hits.append(msg[:180])
+        if len(hits) >= limit:
+            break
+    if not hits:
+        return ""
+    extra = ""
+    # Count remaining unique-ish warnings beyond the shown ones.
+    total = sum(1 for raw in lines if is_borg_warning_line(raw))
+    if total > len(hits):
+        extra = f" (+{total - len(hits)} weitere)"
+    return "; ".join(hits) + extra
+
+
+_PATH_WARNING_HINTS = (
+    "file changed",
+    "permission denied",
+    "failed to",
+    "is not a contiguous file",
+)
+
+
+def extract_warning_paths(*texts: str) -> list[str]:
+    """Pull absolute paths out of borg warning summaries / log snippets."""
+    paths: list[str] = []
+    seen: set[str] = set()
+    for text in texts:
+        if not text:
+            continue
+        cleaned = str(text)
+        for prefix in ("Backup mit Warnungen beendet:", "Backup mit Warnungen beendet"):
+            if cleaned.startswith(prefix):
+                cleaned = cleaned[len(prefix) :].lstrip(" :")
+                break
+        for part in re.split(r"\s*;\s*", cleaned):
+            part = part.strip()
+            if not part:
+                continue
+            msg = part.split("] ", 1)[-1] if "] " in part else part
+            path = ""
+            reason = msg
+            if msg.startswith("/") and ": " in msg:
+                path, reason = msg.split(": ", 1)
+            elif msg.startswith("/"):
+                path, reason = msg, ""
+            path = path.strip()
+            if not path.startswith("/"):
+                continue
+            low = reason.lower()
+            if reason and not any(hint in low for hint in _PATH_WARNING_HINTS):
+                # Still accept bare absolute paths that look like files/dirs.
+                if not any(ch in path for ch in ("/",)):
+                    continue
+            if path in seen:
+                continue
+            seen.add(path)
+            paths.append(path)
+    return paths

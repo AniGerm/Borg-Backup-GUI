@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0
+
+- Stabiler Release der 3.0-Linie (Root-Dienst, polkit, Mehrziel-Backups)
+- Helles UI mit klarer Status-Ampel: laufend blau, Warnung gelb, Fehler rot
+- Warnungen mit Dateipfaden: auf die Exclude-Liste setzen oder akzeptieren (Ampel dann grün)
+- Tray bleibt sichtbar beim Stilwechsel und wird blau, solange ein Backup läuft
+- Canary-Prüfung bei Pfaden unter `/` (keine doppelte Archivierung)
+- Wartung (Prune/Check/Compact) wird übersprungen, wenn kein Create erfolgreich war
+
 ## 3.0.0-rc5
 
 - Fix: falsche Tray-Meldung „bitte installieren“ (Gtk.main_level-Check im falschen Thread)

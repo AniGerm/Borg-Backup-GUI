@@ -14,6 +14,9 @@ def test_is_version_newer() -> None:
     assert bu.is_version_newer("v2.1.0", "2.0.9")
     assert not bu.is_version_newer("2.0.0", "2.0.0")
     assert not bu.is_version_newer("1.9.9", "2.0.0")
+    assert bu.is_version_newer("3.0.0", "3.0.0-rc6")
+    assert bu.is_version_newer("3.0.0-rc2", "3.0.0-rc1")
+    assert not bu.is_version_newer("3.0.0-rc6", "3.0.0")
 
 
 def test_check_for_update_uses_cache(monkeypatch, tmp_path: Path) -> None:
